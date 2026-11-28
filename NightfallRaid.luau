@@ -302,8 +302,19 @@ end
 embedded.Delivery = function()
 local Delivery = {}
 
+local function resourceIcon(key)
+    if key=="item/gold" then return "🪙" end
+    if key=="item/gems" then return "💎" end
+    if key=="item/raid_medal" then return "🏅" end
+    if key:find("fruit",1,true) then return "🍎" end
+    if key:find("key",1,true) then return "🗝️" end
+    if key:find("shard",1,true) then return "🔹" end
+    if key:find("token",1,true) or key:find("voucher",1,true) then return "🎟️" end
+    return "📦"
+end
+
 function Delivery.new(state, url, requestFunction, http, describe, duration, resources)
-    local self = { queue = {}, busy = false, nextAt = 0, seen = {}, iconCache = {}, imageCache = {} }
+    local self = { queue = {}, busy = false, nextAt = 0, seen = {} }
     local valid = url == "" or url:match("^https://discord%.com/api/webhooks/%d+/[%w_-]+$") or url:match("^https://discordapp%.com/api/webhooks/%d+/[%w_-]+$")
     if not valid then state.webhookStatus = "Webhook URL is invalid" end
     if url ~= "" and type(requestFunction) ~= "function" then state.webhookStatus = "Executor HTTP requests unavailable" end
@@ -311,12 +322,11 @@ function Delivery.new(state, url, requestFunction, http, describe, duration, res
         local pending = {}
         if self.inFlight then table.insert(pending, self.inFlight) end
         for _, item in ipairs(self.queue) do table.insert(pending, item) end
-        return { queue = pending, seen = self.seen, iconCache = self.iconCache }
+        return { queue = pending, seen = self.seen }
     end
     function self:restore(saved)
         self.queue = type(saved.queue)=="table" and saved.queue or {}
         self.seen = type(saved.seen)=="table" and saved.seen or {}
-        self.iconCache = type(saved.iconCache)=="table" and saved.iconCache or {}
     end
 
     function self:enqueue(event, name)
@@ -324,13 +334,11 @@ function Delivery.new(state, url, requestFunction, http, describe, duration, res
         if #self.queue >= 20 then state.webhookStatus = "Webhook queue full"; return end
         self.seen[event.runId] = true
         local item = {
-            attempts = 0,
-            icons = {},
+            attempts = 0, emojiVersion = 1,
             payload = {
                 allowed_mentions = { parse = {} },
                 embeds = {{
-                    title = "Raid completed · " .. name,
-                    color = 16748312,
+                    title = "Raid completed · " .. name, color = 16748312,
                     fields = {
                         { name = "Clear time", value = duration(event.clearSeconds), inline = true },
                         { name = "Raids completed", value = tostring(event.completed), inline = true },
@@ -354,91 +362,37 @@ function Delivery.new(state, url, requestFunction, http, describe, duration, res
                 return pa~=pb and pa<pb or pa==pb and a<b
             end)
             for index,key in ipairs(keys) do
-                if index>9 then break end -- Discord permits ten embeds including the summary.
-                local label,icon=resources.info(key)
-                local embed = {
-                    author={name=label:sub(1,80)}, color=16748312,
+                if index>9 then break end
+                local label=resources.info(key)
+                table.insert(item.payload.embeds, {
+                    author={name=resourceIcon(key).." "..label:sub(1,80)}, color=16748312,
                     description=string.format("This raid: **%s**\nSession: **%s**\nApprox. per hour: **%s**",
                         resources.number(event.drops[key] or 0), resources.number(event.totals[key]), resources.number(rates[key] or 0)),
-                }
-                table.insert(item.payload.embeds,embed)
-                local assetId=type(icon)=="string" and icon:match("^rbxassetid://(%d+)$")
-                if assetId then item.icons[tostring(#item.payload.embeds)] = assetId end
+                })
             end
         end
         table.insert(self.queue,item)
     end
 
-    function self:resolveIcons(item)
-        local ids,unique = {},{}
-        for _,id in pairs(item.icons or {}) do
-            if not self.iconCache[id] and not unique[id] then
-                table.insert(ids,id); unique[id]=true
-            end
-        end
-        if #ids>0 then
-            local ok,response = pcall(requestFunction, {
-                Url="https://thumbnails.roblox.com/v1/assets?assetIds=" .. table.concat(ids,",") .. "&size=150x150&format=Png&isCircular=false",
-                Method="GET",
-            })
-            if ok and type(response)=="table" and tonumber(response.StatusCode)==200 then
-                local decoded,body=pcall(http.JSONDecode,http,response.Body or "")
-                if decoded and type(body)=="table" and type(body.data)=="table" then
-                    for _,entry in ipairs(body.data) do
-                        if entry.state=="Completed" and type(entry.imageUrl)=="string" and entry.imageUrl:match("^https://") then
-                            self.iconCache[tostring(entry.targetId)] = entry.imageUrl
-                        end
-                    end
-                end
-            end
-        end
-        local files,byAsset = {},{}
-        for index,id in pairs(item.icons or {}) do
-            local embed = item.payload.embeds[tonumber(index)]
-            if embed and embed.author then
-                -- Discard old CDN URLs and attachment references restored from checkpoints.
-                embed.author.icon_url=nil
-                if not self.imageCache[id] and self.iconCache[id] then
-                    local ok,response=pcall(requestFunction,{Url=self.iconCache[id],Method="GET"})
-                    local body=ok and type(response)=="table" and response.Body
-                    if ok and type(response)=="table" and tonumber(response.StatusCode)==200 and type(body)=="string"
-                        and #body<=512000 and body:sub(1,8)=="\137PNG\r\n\26\n" then
-                        self.imageCache[id]=body
-                    end
-                end
-                if self.imageCache[id] then
-                    local filename="resource_" .. id .. ".png"
-                    if not byAsset[id] then
-                        table.insert(files,{filename=filename,body=self.imageCache[id]})
-                        byAsset[id]=true
-                    end
-                    embed.author.icon_url="attachment://" .. filename
-                end
-            end
-        end
-        return files
-    end
-
     function self:requestBody(item)
-        local ok,files=pcall(self.resolveIcons,self,item)
-        if not ok then
-            files={}
-            for _,embed in ipairs(item.payload.embeds) do
-                if embed.author then embed.author.icon_url=nil end
+        local count=0
+        local legacyIcons={ ["118427931217119"]="🪙", ["89926685231657"]="💎", ["107925201532487"]="🏅" }
+        for index,embed in ipairs(item.payload.embeds) do
+            if embed.author then
+                if not item.emojiVersion then
+                    local assetId=item.icons and (item.icons[tostring(index)] or item.icons[index])
+                    local icon=legacyIcons[assetId] or "📦"
+                    embed.author.name=icon.." "..embed.author.name
+                end
+                embed.author.icon_url=nil
+                count+=1
             end
         end
+        -- Repair queued reports from older releases; never restore broken image references.
+        item.emojiVersion=1
+        item.icons=nil
         item.payload.attachments=nil
-        if #files==0 then return "application/json",http:JSONEncode(item.payload),0 end
-        local attachments={}
-        for index,file in ipairs(files) do table.insert(attachments,{id=index-1,filename=file.filename}) end
-        item.payload.attachments=attachments
-        local boundary="NightfallRaid_" .. string.format("%.0f",os.clock()*1000000) .. "_" .. item.attempts
-        local parts={"--"..boundary..'\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n'..http:JSONEncode(item.payload).."\r\n"}
-        for index,file in ipairs(files) do
-            table.insert(parts,"--"..boundary..'\r\nContent-Disposition: form-data; name="files['..(index-1)..']"; filename="'..file.filename..'"\r\nContent-Type: image/png\r\n\r\n'..file.body.."\r\n")
-        end
-        table.insert(parts,"--"..boundary.."--\r\n")
-        return "multipart/form-data; boundary="..boundary,table.concat(parts),#files
+        return "application/json",http:JSONEncode(item.payload),count
     end
 
     function self:tick(now)
@@ -448,8 +402,7 @@ function Delivery.new(state, url, requestFunction, http, describe, duration, res
         self.inFlight = item
         task.spawn(function()
             if state.stopped then return end
-            local contentType,body,iconCount=self:requestBody(item)
-            if state.stopped then return end
+            local contentType,body=self:requestBody(item)
             local ok, result = pcall(requestFunction, {
                 Url = url .. "?wait=true", Method = "POST", Headers = { ["Content-Type"] = contentType }, Body = body,
             })
@@ -459,19 +412,7 @@ function Delivery.new(state, url, requestFunction, http, describe, duration, res
             local code = ok and type(result)=="table" and tonumber(result.StatusCode)
             if code and code >= 200 and code < 300 then
                 state.webhookStatus = "Webhook delivered"
-                state.webhookIconCount = iconCount
-                state.webhookConfirmedIcons=nil
-                if code==200 and type(result.Body)=="string" then
-                    local decoded,message=pcall(http.JSONDecode,http,result.Body)
-                    if decoded and type(message)=="table" and type(message.attachments)=="table" then
-                        local confirmed=0
-                        for _,attachment in ipairs(message.attachments) do
-                            if type(attachment.filename)=="string" and attachment.filename:match("^resource_%d+%.png$") then confirmed+=1 end
-                        end
-                        state.webhookConfirmedIcons=confirmed
-                    end
-                end
-                if iconCount==0 and next(item.icons or {}) then state.webhookStatus="Webhook delivered · icons unavailable" end
+                state.webhookIconMode = "discord-emoji"
                 self.nextAt = os.clock() + 1
                 return
             end
@@ -479,8 +420,8 @@ function Delivery.new(state, url, requestFunction, http, describe, duration, res
             if item.attempts < 3 and (not ok or not code or code == 429 or code and code >= 500) then
                 local delay = 2 ^ item.attempts
                 if code == 429 then
-                    local decoded, body = pcall(http.JSONDecode, http, result.Body or "")
-                    if decoded and type(body.retry_after) == "number" then delay = math.clamp(body.retry_after, 1, 300) end
+                    local decoded, response = pcall(http.JSONDecode, http, result.Body or "")
+                    if decoded and type(response)=="table" and type(response.retry_after) == "number" then delay = math.clamp(response.retry_after, 1, 300) end
                 end
                 self.nextAt = os.clock() + delay
                 table.insert(self.queue, 1, item)
@@ -668,7 +609,7 @@ local ok,saved=pcall(function()return game:GetService("HttpService"):JSONDecode(
 if not ok or not saved.active or saved.token~=%q then return end
 getgenv().Config=game:GetService("HttpService"):JSONDecode(%q)
 getgenv().NightfallResumeToken=%q
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.5.1/NightfallRaid.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.5.2/NightfallRaid.luau"))()
 ]],sessionFile,state.token,Http:JSONEncode(config),state.token)
 queue(resumeCode)
 local function read(key) return Data[key] and F.peek(Data[key]) end
