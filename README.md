@@ -12,20 +12,20 @@ getgenv().Config = {
     AutoAbilities = true,          -- Activate ready champion abilities.
     CollectRaidChests = true,      -- Open eligible raid chests.
     UseChestKeys = true,           -- False: free chests only; preserve owned keys.
-    PreferredCard = "second_wind", -- Card ID to prefer when offered; otherwise first offer.
+    PreferredCard = "Auto", -- Automatic ranking; a card ID only breaks equal-score ties.
     Disable3DRendering = true,      -- Restored when stopped.
     BlackScreenOverlay = true,     -- Status and statistics only.
     WebhookURL = "",                -- Optional Discord webhook.
 }
 
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.3.2/NightfallRaid.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.4.0/NightfallRaid.luau"))()
 ```
 
 `TargetRaid` selects the raid: `"Auto"`, `"marines"` / `"Marines"`, or `"curse_city"` / `"Curse City"`. The selected raid must be offered and satisfy the game's unlock and team restrictions. An unavailable selection displays its reason and waits.
 
 `RaidTier = "Auto"` chooses the highest unlocked tier whose enemy level is at most the weakest equipped champion's level. Defeat lowers the automatic tier ceiling; three wins remove that ceiling. A numeric `RaidTier`, such as `RaidTier = 4`, requests that exact tier and keeps it after defeats. A fixed tier bypasses the automatic team-level estimate while retaining the game's tier unlock checks. Locked tiers display a reason rather than silently selecting another tier. Auto raid selection skips class restrictions the current team cannot satisfy.
 
-It enters the raid, targets enemies and bosses, optionally activates ready abilities and collects eligible chests, votes for stage cards, readies subsequent stages and returns to the world after results. Each return starts another eligible raid. `PreferredCard` defaults to `"second_wind"`. If that card is absent, it chooses the first offer. `AutoAbilities`, `CollectRaidChests` and `UseChestKeys` control their corresponding actions. Disabling key use still permits free chests and disables key purchases.
+It enters the raid, targets enemies and bosses, optionally activates ready abilities and collects eligible chests, votes for stage cards, readies subsequent stages and returns to the world after results. Each return starts another eligible raid. `PreferredCard` defaults to `"Auto"`. Every offered card is ranked using equipped champion classes and base-kit mechanics, remaining enemy threats, elemental matchups, current champion health, previously selected cards and proximity to the boss. A card ID in `PreferredCard` only breaks equal-score ties; it no longer forces that card. This is a contextual heuristic, not a guarantee of mathematically optimal play. Trait-specific kit changes are not included in the team profile. The latest decision and reason are available at `getgenv().NightfallRunner.cardDecision`. `AutoAbilities`, `CollectRaidChests` and `UseChestKeys` control their corresponding actions. Disabling key use still permits free chests and disables key purchases.
 
 Raid entry is free in the verified game version. Challenge keys open reward chests. The runner uses free chests and owned keys. It also checks for affordable game-currency merchant offers for challenge keys, respecting stock limits. The verified merchant catalog currently has no such offer. Robux product purchases require separate user interaction.
 

@@ -4,7 +4,7 @@ local supplied = environment.Config or {}
 assert(type(supplied) == "table", "Config must be a table")
 local defaults = {
     Enabled = true, TargetRaid = "Auto", RaidTier = "Auto",
-    AutoAbilities = true, CollectRaidChests = true, UseChestKeys = true, PreferredCard = "second_wind",
+    AutoAbilities = true, CollectRaidChests = true, UseChestKeys = true, PreferredCard = "Auto",
     Disable3DRendering = true, BlackScreenOverlay = true, WebhookURL = "",
 }
 local config = {}
@@ -56,6 +56,9 @@ local Transition = require(R.Client.services.ClientTeleportTransitionService)
 local Destination = require(R.Shared.TeleportDestination)
 local Party = require(R.Shared.PartyRules)
 local Raid = require(R.Config.RaidRun)
+local RaidRules = require(R.Shared.RaidRunRules)
+local Elements = require(R.Config.ElementConfig)
+local CardChoice = embedded.CardChoice()
 local RaidMode = require(R.Config.RaidMode)
 local Weekly = require(R.Shared.WeeklyChallengeRewards)
 local Quests = require(R.Config.Quests)
@@ -118,7 +121,7 @@ local ok,saved=pcall(function()return game:GetService("HttpService"):JSONDecode(
 if not ok or not saved.active or saved.token~=%q then return end
 getgenv().Config=game:GetService("HttpService"):JSONDecode(%q)
 getgenv().NightfallResumeToken=%q
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.3.2/NightfallRaid.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.4.0/NightfallRaid.luau"))()
 ]],sessionFile,state.token,Http:JSONEncode(config),state.token)
 queue(resumeCode)
 local function read(key) return Data[key] and F.peek(Data[key]) end
@@ -264,6 +267,48 @@ local function selectRaid()
         end
     end
     return nil, refusal
+end
+
+local function chooseCard(offered)
+    local champions, members, equipped = read("Champions") or {}, {}, {}
+    local mages = 0
+    for _, uid in ipairs(read("EquippedChampions") or {}) do
+        local champion = champions[uid]
+        if champion then
+            equipped[uid] = true
+            table.insert(members, { characterId=champion.id, modifiers={} })
+            if Characters.get(champion.id).class == "Mage" then mages += 1 end
+        end
+    end
+    local hurt = false
+    for _, uid, health, maximum in world:query(C.ChampionUID, C.CurrentHealth, C.MaxHealth) do
+        if equipped[uid] and maximum > 0 and health / maximum < 0.55 then hurt = true end
+    end
+    local party = RaidRules.partyProfile(members)
+    local base, tier = Raid.parseActivityId(F.peek(Globals.ActivityId) or "")
+    local rounds = base and Raid.roundsOf(base, tier) or {}
+    local nextStage = math.min(#rounds, (state.progress and state.progress.stageIndex or 0) + 1)
+    local modifiers = {}
+    local raw = F.peek(Globals.StageModifiers)
+    if type(raw) == "string" and raw ~= "" then
+        local ok, decoded = pcall(Http.JSONDecode, Http, raw)
+        if ok and type(decoded) == "table" then modifiers = decoded end
+    end
+    local threats = RaidRules.threats(rounds, math.max(1,nextStage), modifiers)
+    local enemyElements = RaidRules.enemyElements(rounds, math.max(1,nextStage), modifiers)
+    local advantage = false
+    for element in pairs(party.elements) do
+        for _, other in ipairs(Elements.strongAgainst(element)) do
+            if enemyElements[other] then advantage = true end
+        end
+    end
+    local taken = {}
+    for _, id in ipairs(Raid.decodeTakenIds(F.peek(Globals.RaidCardsTaken))) do taken[id] = true end
+    return CardChoice.choose(offered, {
+        party=party, threats=threats, taken=taken, hurt=hurt,
+        bossNext=nextStage == #rounds, advantage=advantage,
+        autoAbilities=config.AutoAbilities, mageShare=mages / math.max(1,#members),
+    }, Raid.getBoon, config.PreferredCard)
 end
 
 local function buyKeyIfAvailable()
@@ -465,17 +510,22 @@ local function step(now)
                 state.status = intermission.chosen and "Starting the next raid stage" or "Voting between raid stages"
                 state.detail ..= " · Card: " .. tostring(intermission.chosen or "choosing"):gsub("_", " ")
                 if not intermission.chosen and state.cardVote ~= intermission.startedAt then
-                    local chosen = intermission.cards[1]
-                    if table.find(intermission.cards, config.PreferredCard) then chosen = config.PreferredCard end
+                    local chosen, reason = chooseCard(intermission.cards)
                     if chosen then
                         Network.Raid_VoteCard:FireServer(chosen)
                         state.cardVote = intermission.startedAt
-                        note("Voted for " .. chosen:gsub("_", " "))
+                        local definition = Raid.getBoon(chosen)
+                        state.cardDecision = { id=chosen, reason=reason }
+                        state.status = "Choosing " .. definition.name
+                        note("Voted for " .. definition.name .. ": " .. reason)
                     end
                 elseif intermission.chosen and now >= (state.nextReady or 0) then
                     Network.Raid_ReadyNextStage:FireServer()
                     state.nextReady = now + 2
                     note("Readied the next stage")
+                end
+                if not intermission.chosen and state.cardVote == intermission.startedAt and state.cardDecision then
+                    state.status = "Voted for " .. Raid.getBoon(state.cardDecision.id).name
                 end
                 return
             end
