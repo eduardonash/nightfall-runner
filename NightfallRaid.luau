@@ -115,6 +115,16 @@ function Delivery.new(state, url, requestFunction, http, describe, duration)
     local valid = url == "" or url:match("^https://discord%.com/api/webhooks/%d+/[%w_-]+$") or url:match("^https://discordapp%.com/api/webhooks/%d+/[%w_-]+$")
     if not valid then state.webhookStatus = "Webhook URL is invalid" end
     if url ~= "" and type(requestFunction) ~= "function" then state.webhookStatus = "Executor HTTP requests unavailable" end
+    function self:checkpoint()
+        local pending = {}
+        if self.inFlight then table.insert(pending, self.inFlight) end
+        for _, item in ipairs(self.queue) do table.insert(pending, item) end
+        return { queue = pending, seen = self.seen }
+    end
+    function self:restore(saved)
+        self.queue = type(saved.queue)=="table" and saved.queue or {}
+        self.seen = type(saved.seen)=="table" and saved.seen or {}
+    end
 
     function self:enqueue(event, name)
         if url == "" or not valid or type(requestFunction) ~= "function" or self.seen[event.runId] then return end
@@ -143,6 +153,7 @@ function Delivery.new(state, url, requestFunction, http, describe, duration)
         if self.busy or state.stopped or now < self.nextAt or #self.queue == 0 then return end
         local item = table.remove(self.queue, 1)
         self.busy = true
+        self.inFlight = item
         task.spawn(function()
             if state.stopped then return end
             local ok, result = pcall(requestFunction, {
@@ -150,6 +161,7 @@ function Delivery.new(state, url, requestFunction, http, describe, duration)
             })
             if state.stopped then return end
             self.busy = false
+            self.inFlight = nil
             local code = ok and result.StatusCode
             if code and code >= 200 and code < 300 then
                 state.webhookStatus = "Webhook delivered"
@@ -194,11 +206,13 @@ local state = { stopped = false, status = "Initializing", webhookStatus = "", ne
 environment.NightfallRunner = state
 local connections = {}
 local renderDisabled, overlay = false, nil
+local checkpoint
 local RunService = game:GetService("RunService")
 function state.stop(reason)
     if state.stopped then return end
     state.stopped = true
     state.status = reason or "Stopped"
+    if checkpoint then checkpoint(false) end
     for _, connection in ipairs(connections) do connection:Disconnect() end
     if overlay then overlay:destroy() end
     if renderDisabled then pcall(RunService.Set3dRenderingEnabled, RunService, true) end
@@ -241,8 +255,44 @@ local Roster = require(R.Client.services.ClientRosterService)
 local Localize = require(R.Packages.Localize)
 local attackRange = require(R.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
 local Session = embedded.Session()
-local session = Session.new(os.clock())
+local delivery
+local sessionFile = "nightfall-runner-session.json"
+local resumeToken = environment.NightfallResumeToken
+environment.NightfallResumeToken = nil
+local queue = queue_on_teleport or (syn and syn.queue_on_teleport)
+assert(type(queue)=="function" and type(writefile)=="function" and type(readfile)=="function" and type(isfile)=="function", "Unattended raid transitions require queue_on_teleport and executor file support")
+local saved
+if resumeToken and isfile(sessionFile) then
+    local ok, decoded = pcall(function() return Http:JSONDecode(readfile(sessionFile)) end)
+    if ok and decoded.active and decoded.token==resumeToken then saved=decoded end
+end
+local session = Session.new(os.clock() - (saved and saved.elapsed or 0) - (saved and math.max(0,os.time()-saved.savedAt) or 0))
+state.token = saved and saved.token or Http:GenerateGUID(false)
+if saved then
+    session.completed, session.rewards, session.seen = saved.completed or 0, saved.rewards or {}, saved.seen or {}
+    state.raidName, state.tier, state.tierCeiling, state.winStreak = saved.raidName, saved.tier, saved.tierCeiling, saved.winStreak
+end
 state.session = session
+checkpoint = function(active)
+    local payload = {
+        active=active, token=state.token, savedAt=os.time(), elapsed=os.clock()-session.startedAt,
+        completed=session.completed, rewards=session.rewards, seen=session.seen,
+        raidName=state.raidName, tier=state.tier, tierCeiling=state.tierCeiling, winStreak=state.winStreak,
+        delivery=delivery and delivery:checkpoint() or nil,
+    }
+    local ok = pcall(writefile,sessionFile,Http:JSONEncode(payload))
+    return ok
+end
+assert(checkpoint(true), "Could not write the raid session checkpoint")
+local resumeCode = string.format([[
+local file=%q
+local ok,saved=pcall(function()return game:GetService("HttpService"):JSONDecode(readfile(file))end)
+if not ok or not saved.active or saved.token~=%q then return end
+getgenv().Config=game:GetService("HttpService"):JSONDecode(%q)
+getgenv().NightfallResumeToken=%q
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/main/NightfallRaid.luau"))()
+]],sessionFile,state.token,Http:JSONEncode(config),state.token)
+queue(resumeCode)
 local function read(key) return Data[key] and F.peek(Data[key]) end
 local function text(value)
     if type(value) == "table" then return Localize.PlayerText.show(value) end
@@ -262,7 +312,8 @@ local function describe(rewards, limit)
     if #result > limit then return result:sub(1, limit - 4) .. " ..." end
     return result
 end
-local delivery = embedded.Delivery().new(state, config.WebhookURL, request or http_request or (syn and syn.request), Http, describe, Session.duration)
+delivery = embedded.Delivery().new(state, config.WebhookURL, request or http_request or (syn and syn.request), Http, describe, Session.duration)
+if saved and saved.delivery then delivery:restore(saved.delivery) end
 if config.BlackScreenOverlay then overlay = embedded.Overlay().new(player) end
 if config.Disable3DRendering then
     local ok = pcall(RunService.Set3dRenderingEnabled, RunService, false)
@@ -270,6 +321,9 @@ if config.Disable3DRendering then
     if not ok then state.status = "3D rendering toggle unavailable; continuing" end
 end
 local function connect(signal, callback) table.insert(connections, signal:Connect(callback)) end
+connect(player.OnTeleport,function(teleportState)
+    if teleportState==Enum.TeleportState.Started then checkpoint(true) end
+end)
 connect(player.Idled, function()
     if state.stopped then return end
     pcall(function()
@@ -291,7 +345,6 @@ connect(Network.Gamemode_RunReset.OnClientEvent, function()
     state.chests = {}
     state.cardVote, state.nextReady, state.departureAt = nil, nil, nil
 end)
-connect(player.Destroying, function() state.stop("Player session ended") end)
 
 local function perform(key, label, callback)
     local now = os.clock()
@@ -334,7 +387,7 @@ end
 local function selectRaid()
     local context = F.peek(Context)
     local access = Party.challengeAccess(context)
-    local standing = F.peek(Offers.Standing)
+    local standing = read("HighestRaidTier")
     local pairsOffered = Party.challengesFor(access, F.peek(Offers.OfferedPairs))
     local weakest, fielded = currentRoster()
     if weakest == 0 then return nil, "Equip a champion before starting" end
@@ -480,6 +533,8 @@ local function step(now)
             state.chests = {}
             state.result, state.resultRun, state.finishedAt = nil, nil, nil
             state.nextReturn = nil
+            local base,tier=Raid.parseActivityId(F.peek(Globals.ActivityId) or "")
+            if base then state.raidName=Raid.getTitle(base.id,tier); state.tier=tier end
         end
     end
     if F.peek(Transition.Active) then state.status = "Waiting for raid transition"; return end
@@ -550,10 +605,11 @@ function state.snapshot()
     return { status = state.status, raidsCompleted = session.completed, rewards = table.clone(session.rewards), runtimeSeconds = os.clock() - session.startedAt, webhook = state.webhookStatus, stopped = state.stopped }
 end
 task.spawn(function()
-    local failures, nextOverlay = 0, 0
+    local failures, nextOverlay, nextCheckpoint = 0, 0, 0
     while not state.stopped do
         if type(environment.Config) == "table" and environment.Config.Enabled == false then state.stop("Disabled in Config"); break end
         local now = os.clock()
+        if now>=nextCheckpoint then checkpoint(true); nextCheckpoint=now+2 end
         delivery:tick(now)
         if now >= state.nextAction then
             local ok, message = xpcall(function() step(now) end, debug.traceback)

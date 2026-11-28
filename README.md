@@ -28,9 +28,11 @@ Each victory produces one Discord embed with the raid name, server clear time, r
 
 Set `getgenv().Config.Enabled = false` or run `getgenv().NightfallRunner.stop()` to stop. Re-execution stops the previous runner. Stopping restores 3D rendering and removes the overlay. A new Roblox client requires running the loader again through your executor.
 
+Raid entry and return use different Roblox places. The runner queues its loader for each teleport and checkpoints counters, totals and pending reports in the executor's local file storage. A session token prevents an older queued copy from restarting after a manual stop or re-execution. New manual executions start a fresh session.
+
 ## Runtime
 
-Requires an executor with `getgenv`, `loadstring`, game HTTP loading and the native game module environment. Webhooks require `request`, `http_request` or `syn.request`. Rendering and anti-AFK capabilities depend on the executor. No webhook URL is embedded in the repository.
+Requires an executor with `getgenv`, `loadstring`, game HTTP loading, `queue_on_teleport`, executor file support and the native game module environment. Webhooks require `request`, `http_request` or `syn.request`. Rendering and anti-AFK capabilities depend on the executor. The webhook URL is passed through the executor's private teleport queue. No webhook URL is embedded in the repository.
 
 ## Development
 

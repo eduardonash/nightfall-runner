@@ -5,6 +5,16 @@ function Delivery.new(state, url, requestFunction, http, describe, duration)
     local valid = url == "" or url:match("^https://discord%.com/api/webhooks/%d+/[%w_-]+$") or url:match("^https://discordapp%.com/api/webhooks/%d+/[%w_-]+$")
     if not valid then state.webhookStatus = "Webhook URL is invalid" end
     if url ~= "" and type(requestFunction) ~= "function" then state.webhookStatus = "Executor HTTP requests unavailable" end
+    function self:checkpoint()
+        local pending = {}
+        if self.inFlight then table.insert(pending, self.inFlight) end
+        for _, item in ipairs(self.queue) do table.insert(pending, item) end
+        return { queue = pending, seen = self.seen }
+    end
+    function self:restore(saved)
+        self.queue = type(saved.queue)=="table" and saved.queue or {}
+        self.seen = type(saved.seen)=="table" and saved.seen or {}
+    end
 
     function self:enqueue(event, name)
         if url == "" or not valid or type(requestFunction) ~= "function" or self.seen[event.runId] then return end
@@ -33,6 +43,7 @@ function Delivery.new(state, url, requestFunction, http, describe, duration)
         if self.busy or state.stopped or now < self.nextAt or #self.queue == 0 then return end
         local item = table.remove(self.queue, 1)
         self.busy = true
+        self.inFlight = item
         task.spawn(function()
             if state.stopped then return end
             local ok, result = pcall(requestFunction, {
@@ -40,6 +51,7 @@ function Delivery.new(state, url, requestFunction, http, describe, duration)
             })
             if state.stopped then return end
             self.busy = false
+            self.inFlight = nil
             local code = ok and result.StatusCode
             if code and code >= 200 and code < 300 then
                 state.webhookStatus = "Webhook delivered"
