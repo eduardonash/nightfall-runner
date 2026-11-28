@@ -3,6 +3,17 @@ local embedded = {}
 embedded.Session = function()
 local Session = {}
 
+function Session.rates(rewards, elapsedSeconds)
+    local result = {}
+    local scale = elapsedSeconds > 0 and 3600 / elapsedSeconds or 0
+    for key, value in pairs(rewards) do result[key] = math.max(0, value) * scale end
+    return result
+end
+
+function Session.number(value)
+    return string.format("%.0f", value):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
+end
+
 function Session.inventoryGains(baseline, balances)
     local gained = {}
     -- A missing snapshot means unknown, not an empty inventory.
@@ -85,7 +96,7 @@ local function amount(value)
     return string.format("%.0f", value):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
 end
 
-function Overlay.new(player, toggle, _config, resolveReward)
+function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
     local gui = Instance.new("ScreenGui")
     gui.Name = "NightfallRaidOverlay"
     gui.IgnoreGuiInset = true
@@ -144,7 +155,7 @@ function Overlay.new(player, toggle, _config, resolveReward)
     local status = label(body, "Status", "Initializing", 0, 98, 680, 48, 24, colors.green)
     local progress = label(body, "Progress", "", 0, 158, 680, 28, 20, colors.purple)
     local completed = label(body, "Completed", "✓  Raids completed 0", 0, 216, 680, 32, 23, colors.green)
-    label(body, "RewardHeading", "Session rewards", 0, 266, 680, 26, 18, colors.muted)
+    label(body, "RewardHeading", "Session rewards · approximate gains/hour", 0, 266, 680, 26, 18, colors.muted)
 
     local scroll = Instance.new("ScrollingFrame")
     scroll.Name = "RewardRows"
@@ -185,15 +196,23 @@ function Overlay.new(player, toggle, _config, resolveReward)
         caption.TextXAlignment = Enum.TextXAlignment.Left
         caption.TextWrapped = false
         caption.TextTruncate = Enum.TextTruncate.AtEnd
-        local value = label(row, "Value", "0", 216, 0, 132, 40, 24, colors.white)
+        local value = label(row, "Value", "0", 216, 0, 132, 23, 23, colors.white)
         value.TextXAlignment = Enum.TextXAlignment.Right
         value.TextWrapped = false
         value.TextScaled = true
         local constraint = Instance.new("UITextSizeConstraint")
         constraint.MinTextSize = 16
-        constraint.MaxTextSize = 24
+        constraint.MaxTextSize = 23
         constraint.Parent = value
-        rewardRows[key] = value
+        local rate = label(row, "PerHour", "~ 0/h", 202, 23, 146, 17, 15, colors.muted)
+        rate.TextXAlignment = Enum.TextXAlignment.Right
+        rate.TextWrapped = false
+        rate.TextScaled = true
+        local rateConstraint = Instance.new("UITextSizeConstraint")
+        rateConstraint.MinTextSize = 11
+        rateConstraint.MaxTextSize = 15
+        rateConstraint.Parent = rate
+        rewardRows[key] = { value=value, rate=rate, row=row }
     end
     for key, order in pairs(primary) do addReward(key, order) end
 
@@ -257,9 +276,13 @@ function Overlay.new(player, toggle, _config, resolveReward)
             table.sort(keys)
             for index, key in ipairs(keys) do
                 if not rewardRows[key] then addReward(key, index + 3) end
-                rewardRows[key].Parent.LayoutOrder = index + 3
+                rewardRows[key].row.LayoutOrder = index + 3
             end
-            for key, value in pairs(rewardRows) do value.Text = amount(session.rewards[key] or 0) end
+            local rates = ratesFor(session.rewards, os.clock() - session.startedAt)
+            for key, widgets in pairs(rewardRows) do
+                widgets.value.Text = amount(session.rewards[key] or 0)
+                widgets.rate.Text = "~ " .. amount(rates[key] or 0) .. "/h"
+            end
             local webhook = state.webhookStatus:lower()
             local problem = webhook:match("failed") or webhook:match("invalid") or webhook:match("unavailable") or webhook:match("full") or webhook:match("retry")
             warning.Visible = problem ~= nil
@@ -279,8 +302,8 @@ end
 embedded.Delivery = function()
 local Delivery = {}
 
-function Delivery.new(state, url, requestFunction, http, describe, duration)
-    local self = { queue = {}, busy = false, nextAt = 0, seen = {} }
+function Delivery.new(state, url, requestFunction, http, describe, duration, resources)
+    local self = { queue = {}, busy = false, nextAt = 0, seen = {}, iconCache = {} }
     local valid = url == "" or url:match("^https://discord%.com/api/webhooks/%d+/[%w_-]+$") or url:match("^https://discordapp%.com/api/webhooks/%d+/[%w_-]+$")
     if not valid then state.webhookStatus = "Webhook URL is invalid" end
     if url ~= "" and type(requestFunction) ~= "function" then state.webhookStatus = "Executor HTTP requests unavailable" end
@@ -288,19 +311,21 @@ function Delivery.new(state, url, requestFunction, http, describe, duration)
         local pending = {}
         if self.inFlight then table.insert(pending, self.inFlight) end
         for _, item in ipairs(self.queue) do table.insert(pending, item) end
-        return { queue = pending, seen = self.seen }
+        return { queue = pending, seen = self.seen, iconCache = self.iconCache }
     end
     function self:restore(saved)
         self.queue = type(saved.queue)=="table" and saved.queue or {}
         self.seen = type(saved.seen)=="table" and saved.seen or {}
+        self.iconCache = type(saved.iconCache)=="table" and saved.iconCache or {}
     end
 
     function self:enqueue(event, name)
         if url == "" or not valid or type(requestFunction) ~= "function" or self.seen[event.runId] then return end
         if #self.queue >= 20 then state.webhookStatus = "Webhook queue full"; return end
         self.seen[event.runId] = true
-        table.insert(self.queue, {
+        local item = {
             attempts = 0,
+            icons = {},
             payload = {
                 allowed_mentions = { parse = {} },
                 embeds = {{
@@ -310,12 +335,67 @@ function Delivery.new(state, url, requestFunction, http, describe, duration)
                         { name = "Clear time", value = duration(event.clearSeconds), inline = true },
                         { name = "Raids completed", value = tostring(event.completed), inline = true },
                         { name = "Session runtime", value = duration(event.elapsedSeconds), inline = true },
-                        { name = "Drops earned", value = describe(event.drops, 950), inline = false },
-                        { name = "Session totals", value = describe(event.totals, 950), inline = false },
+                        { name = "Drops earned", value = describe(event.drops, 700), inline = false },
+                        { name = "Session totals", value = describe(event.totals, 700), inline = false },
                     },
                 }},
             },
-        })
+        }
+        if resources then
+            local rates = resources.rates(event.totals, event.elapsedSeconds)
+            local main = item.payload.embeds[1]
+            table.insert(main.fields, { name="Approximate gains per hour", value=describe(rates,700), inline=false })
+            main.footer = { text="Session raid gains / elapsed time × 3600. Early estimates vary; includes teleport and waiting time." }
+            local priority = { ["item/gold"]=1, ["item/gems"]=2, ["item/raid_medal"]=3 }
+            local keys = {}
+            for key in pairs(event.totals) do table.insert(keys,key) end
+            table.sort(keys, function(a,b)
+                local pa,pb=priority[a] or 4,priority[b] or 4
+                return pa~=pb and pa<pb or pa==pb and a<b
+            end)
+            for index,key in ipairs(keys) do
+                if index>9 then break end -- Discord permits ten embeds including the summary.
+                local label,icon=resources.info(key)
+                local embed = {
+                    author={name=label:sub(1,80)}, color=16748312,
+                    description=string.format("This raid: **%s**\nSession: **%s**\nApprox. per hour: **%s**",
+                        resources.number(event.drops[key] or 0), resources.number(event.totals[key]), resources.number(rates[key] or 0)),
+                }
+                table.insert(item.payload.embeds,embed)
+                local assetId=type(icon)=="string" and icon:match("^rbxassetid://(%d+)$")
+                if assetId then item.icons[tostring(#item.payload.embeds)] = assetId end
+            end
+        end
+        table.insert(self.queue,item)
+    end
+
+    function self:resolveIcons(item)
+        local ids,unique = {},{}
+        for _,id in pairs(item.icons or {}) do
+            if not self.iconCache[id] and not unique[id] then
+                table.insert(ids,id); unique[id]=true
+            end
+        end
+        if #ids>0 then
+            local ok,response = pcall(requestFunction, {
+                Url="https://thumbnails.roblox.com/v1/assets?assetIds=" .. table.concat(ids,",") .. "&size=150x150&format=Png&isCircular=false",
+                Method="GET",
+            })
+            if ok and type(response)=="table" and tonumber(response.StatusCode)==200 then
+                local decoded,body=pcall(http.JSONDecode,http,response.Body or "")
+                if decoded and type(body)=="table" and type(body.data)=="table" then
+                    for _,entry in ipairs(body.data) do
+                        if entry.state=="Completed" and type(entry.imageUrl)=="string" and entry.imageUrl:match("^https://") then
+                            self.iconCache[tostring(entry.targetId)] = entry.imageUrl
+                        end
+                    end
+                end
+            end
+        end
+        for index,id in pairs(item.icons or {}) do
+            local embed = item.payload.embeds[tonumber(index)]
+            if embed and self.iconCache[id] then embed.author.icon_url=self.iconCache[id] end
+        end
     end
 
     function self:tick(now)
@@ -325,20 +405,23 @@ function Delivery.new(state, url, requestFunction, http, describe, duration)
         self.inFlight = item
         task.spawn(function()
             if state.stopped then return end
+            -- Missing thumbnails must not prevent delivery of the rewards report.
+            pcall(function() self:resolveIcons(item) end)
+            if state.stopped then return end
             local ok, result = pcall(requestFunction, {
                 Url = url, Method = "POST", Headers = { ["Content-Type"] = "application/json" }, Body = http:JSONEncode(item.payload),
             })
             if state.stopped then return end
             self.busy = false
             self.inFlight = nil
-            local code = ok and result.StatusCode
+            local code = ok and type(result)=="table" and tonumber(result.StatusCode)
             if code and code >= 200 and code < 300 then
                 state.webhookStatus = "Webhook delivered"
                 self.nextAt = os.clock() + 1
                 return
             end
             item.attempts += 1
-            if item.attempts < 3 and (not ok or code == 429 or code and code >= 500) then
+            if item.attempts < 3 and (not ok or not code or code == 429 or code and code >= 500) then
                 local delay = 2 ^ item.attempts
                 if code == 429 then
                     local decoded, body = pcall(http.JSONDecode, http, result.Body or "")
@@ -530,7 +613,7 @@ local ok,saved=pcall(function()return game:GetService("HttpService"):JSONDecode(
 if not ok or not saved.active or saved.token~=%q then return end
 getgenv().Config=game:GetService("HttpService"):JSONDecode(%q)
 getgenv().NightfallResumeToken=%q
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.4.0/NightfallRaid.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.5.0/NightfallRaid.luau"))()
 ]],sessionFile,state.token,Http:JSONEncode(config),state.token)
 queue(resumeCode)
 local function read(key) return Data[key] and F.peek(Data[key]) end
@@ -544,7 +627,7 @@ local function describe(rewards, limit)
         local itemId = key:match("^item/(.+)$")
         local definition = itemId and Items.tryGet(itemId)
         local name = definition and definition.displayName or key:gsub("^reward/", "")
-        table.insert(lines, string.format("%s × %s", name, tostring(amount)))
+        table.insert(lines, string.format("%s × %s", name, Session.number(amount)))
     end
     table.sort(lines)
     if #lines == 0 then return "None recorded" end
@@ -552,7 +635,13 @@ local function describe(rewards, limit)
     if #result > limit then return result:sub(1, limit - 4) .. " ..." end
     return result
 end
-delivery = embedded.Delivery().new(state, config.WebhookURL, request or http_request or (syn and syn.request), Http, describe, Session.duration)
+local function resourceInfo(key)
+    local id = key:match("^item/(.+)$")
+    local definition = id and Items.tryGet(id)
+    return definition and definition.displayName or key:gsub("^reward/", ""), definition and definition.icon
+end
+delivery = embedded.Delivery().new(state, config.WebhookURL, request or http_request or (syn and syn.request), Http, describe, Session.duration,
+    { rates=Session.rates, number=Session.number, info=resourceInfo })
 if saved and saved.accountingVersion == 2 and saved.delivery then delivery:restore(saved.delivery) end
 local function applyView(disableRendering, blackScreen)
     local ok = pcall(RunService.Set3dRenderingEnabled, RunService, not disableRendering)
@@ -570,11 +659,7 @@ function state.setGameVisible(visible)
     if ok then note(visible and "Game view restored; raids continue" or "Black screen and GPU saving enabled") end
     return ok
 end
-overlay = embedded.Overlay().new(player, function() state.setGameVisible(not state.gameVisible) end, config, function(key)
-    local id = key:match("^item/(.+)$")
-    local definition = id and Items.tryGet(id)
-    return definition and definition.displayName or key:gsub("^reward/", ""), definition and definition.icon
-end)
+overlay = embedded.Overlay().new(player, function() state.setGameVisible(not state.gameVisible) end, config, resourceInfo, Session.rates)
 local visuals = saved and saved.visuals
 applyView(visuals and visuals.disableRendering == true or not visuals and config.Disable3DRendering,
     visuals and visuals.blackScreen == true or not visuals and config.BlackScreenOverlay)
@@ -978,7 +1063,8 @@ local function step(now)
 end
 
 function state.snapshot()
-    return { status = state.status, detail = state.detail, lastAction = state.lastAction, gameVisible = state.gameVisible, raidsCompleted = session.completed, rewards = table.clone(session.rewards), runtimeSeconds = os.clock() - session.startedAt, webhook = state.webhookStatus, stopped = state.stopped }
+    local elapsed = os.clock() - session.startedAt
+    return { status = state.status, detail = state.detail, lastAction = state.lastAction, gameVisible = state.gameVisible, raidsCompleted = session.completed, rewards = table.clone(session.rewards), rates = Session.rates(session.rewards, elapsed), runtimeSeconds = elapsed, webhook = state.webhookStatus, stopped = state.stopped }
 end
 task.spawn(function()
     local failures, nextOverlay, nextCheckpoint = 0, 0, 0

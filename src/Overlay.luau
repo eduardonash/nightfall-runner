@@ -11,7 +11,7 @@ local function amount(value)
     return string.format("%.0f", value):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
 end
 
-function Overlay.new(player, toggle, _config, resolveReward)
+function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
     local gui = Instance.new("ScreenGui")
     gui.Name = "NightfallRaidOverlay"
     gui.IgnoreGuiInset = true
@@ -70,7 +70,7 @@ function Overlay.new(player, toggle, _config, resolveReward)
     local status = label(body, "Status", "Initializing", 0, 98, 680, 48, 24, colors.green)
     local progress = label(body, "Progress", "", 0, 158, 680, 28, 20, colors.purple)
     local completed = label(body, "Completed", "✓  Raids completed 0", 0, 216, 680, 32, 23, colors.green)
-    label(body, "RewardHeading", "Session rewards", 0, 266, 680, 26, 18, colors.muted)
+    label(body, "RewardHeading", "Session rewards · approximate gains/hour", 0, 266, 680, 26, 18, colors.muted)
 
     local scroll = Instance.new("ScrollingFrame")
     scroll.Name = "RewardRows"
@@ -111,15 +111,23 @@ function Overlay.new(player, toggle, _config, resolveReward)
         caption.TextXAlignment = Enum.TextXAlignment.Left
         caption.TextWrapped = false
         caption.TextTruncate = Enum.TextTruncate.AtEnd
-        local value = label(row, "Value", "0", 216, 0, 132, 40, 24, colors.white)
+        local value = label(row, "Value", "0", 216, 0, 132, 23, 23, colors.white)
         value.TextXAlignment = Enum.TextXAlignment.Right
         value.TextWrapped = false
         value.TextScaled = true
         local constraint = Instance.new("UITextSizeConstraint")
         constraint.MinTextSize = 16
-        constraint.MaxTextSize = 24
+        constraint.MaxTextSize = 23
         constraint.Parent = value
-        rewardRows[key] = value
+        local rate = label(row, "PerHour", "~ 0/h", 202, 23, 146, 17, 15, colors.muted)
+        rate.TextXAlignment = Enum.TextXAlignment.Right
+        rate.TextWrapped = false
+        rate.TextScaled = true
+        local rateConstraint = Instance.new("UITextSizeConstraint")
+        rateConstraint.MinTextSize = 11
+        rateConstraint.MaxTextSize = 15
+        rateConstraint.Parent = rate
+        rewardRows[key] = { value=value, rate=rate, row=row }
     end
     for key, order in pairs(primary) do addReward(key, order) end
 
@@ -183,9 +191,13 @@ function Overlay.new(player, toggle, _config, resolveReward)
             table.sort(keys)
             for index, key in ipairs(keys) do
                 if not rewardRows[key] then addReward(key, index + 3) end
-                rewardRows[key].Parent.LayoutOrder = index + 3
+                rewardRows[key].row.LayoutOrder = index + 3
             end
-            for key, value in pairs(rewardRows) do value.Text = amount(session.rewards[key] or 0) end
+            local rates = ratesFor(session.rewards, os.clock() - session.startedAt)
+            for key, widgets in pairs(rewardRows) do
+                widgets.value.Text = amount(session.rewards[key] or 0)
+                widgets.rate.Text = "~ " .. amount(rates[key] or 0) .. "/h"
+            end
             local webhook = state.webhookStatus:lower()
             local problem = webhook:match("failed") or webhook:match("invalid") or webhook:match("unavailable") or webhook:match("full") or webhook:match("retry")
             warning.Visible = problem ~= nil

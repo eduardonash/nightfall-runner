@@ -121,7 +121,7 @@ local ok,saved=pcall(function()return game:GetService("HttpService"):JSONDecode(
 if not ok or not saved.active or saved.token~=%q then return end
 getgenv().Config=game:GetService("HttpService"):JSONDecode(%q)
 getgenv().NightfallResumeToken=%q
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.4.0/NightfallRaid.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.5.0/NightfallRaid.luau"))()
 ]],sessionFile,state.token,Http:JSONEncode(config),state.token)
 queue(resumeCode)
 local function read(key) return Data[key] and F.peek(Data[key]) end
@@ -135,7 +135,7 @@ local function describe(rewards, limit)
         local itemId = key:match("^item/(.+)$")
         local definition = itemId and Items.tryGet(itemId)
         local name = definition and definition.displayName or key:gsub("^reward/", "")
-        table.insert(lines, string.format("%s × %s", name, tostring(amount)))
+        table.insert(lines, string.format("%s × %s", name, Session.number(amount)))
     end
     table.sort(lines)
     if #lines == 0 then return "None recorded" end
@@ -143,7 +143,13 @@ local function describe(rewards, limit)
     if #result > limit then return result:sub(1, limit - 4) .. " ..." end
     return result
 end
-delivery = embedded.Delivery().new(state, config.WebhookURL, request or http_request or (syn and syn.request), Http, describe, Session.duration)
+local function resourceInfo(key)
+    local id = key:match("^item/(.+)$")
+    local definition = id and Items.tryGet(id)
+    return definition and definition.displayName or key:gsub("^reward/", ""), definition and definition.icon
+end
+delivery = embedded.Delivery().new(state, config.WebhookURL, request or http_request or (syn and syn.request), Http, describe, Session.duration,
+    { rates=Session.rates, number=Session.number, info=resourceInfo })
 if saved and saved.accountingVersion == 2 and saved.delivery then delivery:restore(saved.delivery) end
 local function applyView(disableRendering, blackScreen)
     local ok = pcall(RunService.Set3dRenderingEnabled, RunService, not disableRendering)
@@ -161,11 +167,7 @@ function state.setGameVisible(visible)
     if ok then note(visible and "Game view restored; raids continue" or "Black screen and GPU saving enabled") end
     return ok
 end
-overlay = embedded.Overlay().new(player, function() state.setGameVisible(not state.gameVisible) end, config, function(key)
-    local id = key:match("^item/(.+)$")
-    local definition = id and Items.tryGet(id)
-    return definition and definition.displayName or key:gsub("^reward/", ""), definition and definition.icon
-end)
+overlay = embedded.Overlay().new(player, function() state.setGameVisible(not state.gameVisible) end, config, resourceInfo, Session.rates)
 local visuals = saved and saved.visuals
 applyView(visuals and visuals.disableRendering == true or not visuals and config.Disable3DRendering,
     visuals and visuals.blackScreen == true or not visuals and config.BlackScreenOverlay)
@@ -569,7 +571,8 @@ local function step(now)
 end
 
 function state.snapshot()
-    return { status = state.status, detail = state.detail, lastAction = state.lastAction, gameVisible = state.gameVisible, raidsCompleted = session.completed, rewards = table.clone(session.rewards), runtimeSeconds = os.clock() - session.startedAt, webhook = state.webhookStatus, stopped = state.stopped }
+    local elapsed = os.clock() - session.startedAt
+    return { status = state.status, detail = state.detail, lastAction = state.lastAction, gameVisible = state.gameVisible, raidsCompleted = session.completed, rewards = table.clone(session.rewards), rates = Session.rates(session.rewards, elapsed), runtimeSeconds = elapsed, webhook = state.webhookStatus, stopped = state.stopped }
 end
 task.spawn(function()
     local failures, nextOverlay, nextCheckpoint = 0, 0, 0

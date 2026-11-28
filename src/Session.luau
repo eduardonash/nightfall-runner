@@ -1,5 +1,16 @@
 local Session = {}
 
+function Session.rates(rewards, elapsedSeconds)
+    local result = {}
+    local scale = elapsedSeconds > 0 and 3600 / elapsedSeconds or 0
+    for key, value in pairs(rewards) do result[key] = math.max(0, value) * scale end
+    return result
+end
+
+function Session.number(value)
+    return string.format("%.0f", value):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
+end
+
 function Session.inventoryGains(baseline, balances)
     local gained = {}
     -- A missing snapshot means unknown, not an empty inventory.
