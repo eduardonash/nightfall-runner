@@ -67,7 +67,7 @@ function Overlay.new(player, toggle, config, resolveReward)
         local camera = workspace.CurrentCamera
         if camera then
             local viewport = camera.ViewportSize
-            scale.Scale = math.min(1.15, (viewport.X - 36) / 960, (viewport.Y - 122) / 736)
+            scale.Scale = math.max(0.1, math.min(1.15, (viewport.X - 36) / 960, (viewport.Y - 122) / 736))
         end
     end
     resize()

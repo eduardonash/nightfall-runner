@@ -141,7 +141,7 @@ function Overlay.new(player, toggle, config, resolveReward)
         local camera = workspace.CurrentCamera
         if camera then
             local viewport = camera.ViewportSize
-            scale.Scale = math.min(1.15, (viewport.X - 36) / 960, (viewport.Y - 122) / 736)
+            scale.Scale = math.max(0.1, math.min(1.15, (viewport.X - 36) / 960, (viewport.Y - 122) / 736))
         end
     end
     resize()
@@ -488,7 +488,7 @@ local ok,saved=pcall(function()return game:GetService("HttpService"):JSONDecode(
 if not ok or not saved.active or saved.token~=%q then return end
 getgenv().Config=game:GetService("HttpService"):JSONDecode(%q)
 getgenv().NightfallResumeToken=%q
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/main/NightfallRaid.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/main/NightfallRaid.luau?t=" .. tostring(os.time())))()
 ]],sessionFile,state.token,Http:JSONEncode(config),state.token)
 queue(resumeCode)
 local function read(key) return Data[key] and F.peek(Data[key]) end
