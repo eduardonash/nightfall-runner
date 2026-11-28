@@ -2,12 +2,17 @@
 
 A standalone, configuration-only Anime Champions X raid runner. It uses the same verified game interfaces as the main hub and runs independently of VibeUI.
 
-Copy [loader.luau](loader.luau), set the five configuration fields, then execute it. Keep your configured webhook URL in your private executor copy.
+Copy [loader.luau](loader.luau), edit the configuration above the loadstring, then execute it. Keep your configured webhook URL in your private executor copy. Settings remain in the config block; the dashboard displays the selected target and tier.
 
 ```lua
 getgenv().Config = {
     Enabled = true,                -- Master switch.
     TargetRaid = "Auto",            -- Auto, marines, curse_city, or the displayed raid name.
+    RaidTier = "Auto",              -- Auto or an exact unlocked tier number, e.g. 4. 0 = introductory.
+    AutoAbilities = true,          -- Activate ready champion abilities.
+    CollectRaidChests = true,      -- Open eligible raid chests.
+    UseChestKeys = true,           -- False: free chests only; preserve owned keys.
+    PreferredCard = "second_wind", -- Card ID to prefer when offered; otherwise first offer.
     Disable3DRendering = true,      -- Restored when stopped.
     BlackScreenOverlay = true,     -- Status and statistics only.
     WebhookURL = "",                -- Optional Discord webhook.
@@ -16,13 +21,15 @@ getgenv().Config = {
 loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/main/NightfallRaid.luau"))()
 ```
 
-The runner selects an offered raid compatible with the equipped team. It chooses the highest unlocked tier whose enemy level is at most the weakest equipped champion's level. Defeat lowers the tier ceiling. Three wins remove that temporary ceiling. Auto selection skips class restrictions the current team cannot satisfy.
+`TargetRaid` selects the raid: `"Auto"`, `"marines"` / `"Marines"`, or `"curse_city"` / `"Curse City"`. The selected raid must be offered and satisfy the game's unlock and team restrictions. An unavailable selection displays its reason and waits.
 
-It enters the raid, targets enemies and bosses, activates ready abilities, collects eligible chests, votes for stage cards, readies subsequent stages and returns to the world after results. Each return starts another eligible raid. Second Wind is preferred when offered. Other cards follow the server's offer order.
+`RaidTier = "Auto"` chooses the highest unlocked tier whose enemy level is at most the weakest equipped champion's level. Defeat lowers the automatic tier ceiling; three wins remove that ceiling. A numeric `RaidTier`, such as `RaidTier = 4`, requests that exact tier and keeps it after defeats. A fixed tier bypasses the automatic team-level estimate while retaining the game's tier unlock checks. Locked tiers display a reason rather than silently selecting another tier. Auto raid selection skips class restrictions the current team cannot satisfy.
+
+It enters the raid, targets enemies and bosses, optionally activates ready abilities and collects eligible chests, votes for stage cards, readies subsequent stages and returns to the world after results. Each return starts another eligible raid. `PreferredCard` defaults to `"second_wind"`. If that card is absent, it chooses the first offer. `AutoAbilities`, `CollectRaidChests` and `UseChestKeys` control their corresponding actions. Disabling key use still permits free chests and disables key purchases.
 
 Raid entry is free in the verified game version. Challenge keys open reward chests. The runner uses free chests and owned keys. It also checks for affordable game-currency merchant offers for challenge keys, respecting stock limits. The verified merchant catalog currently has no such offer. Robux product purchases require separate user interaction.
 
-The black overlay shows the raid, tier, arena, run time, enemy-group count, current status, recent actions, completed raids, rewards by resource and session runtime. The top-right **Show game · enable 3D** button restores rendering and hides the black screen while raids continue. It remains visible so **Hide game · save GPU** can restore the black screen and disable rendering. This view preference survives raid teleports. Anti-AFK uses VirtualUser. The runner unloads an active main-hub dashboard to avoid competing movement controllers.
+The dashboard uses larger text, colored cards and native resource icons. It displays the configured raid and tier, the current raid, live actions, stage, arena, enemies remaining, run time, completed raids and session runtime. Reward cards format numbers with thousands separators. Additional resources appear by scrolling the rewards area. The top-right **Show game · enable 3D** button restores rendering and hides the black screen while raids continue. **Hide game · save GPU** restores the black screen and disables rendering. The view preference survives raid teleports. Anti-AFK uses VirtualUser. The runner unloads an active main-hub dashboard to avoid competing movement controllers.
 
 Each victory produces one Discord embed with the raid name, server clear time, rewards and session totals. Reward totals start at zero and add each completed raid once. The runner waits for loaded player data and saves inventory immediately before departure, preserving that baseline through the teleport. Item rewards combine the server result with positive inventory changes since that baseline, taking the larger count per item to avoid duplication. Existing balances are excluded. A manual start inside a raid captures the loaded inventory at that point; server results still supply earlier recorded run rewards. External gifts during a run can affect inventory observations. Reports are queued, deduplicated and retried up to three times for transient errors or rate limits. Mentions are disabled.
 

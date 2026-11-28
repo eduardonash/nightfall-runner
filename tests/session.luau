@@ -34,4 +34,8 @@ raidTotals:record({ runId="one", gamemodeId="raid", status="victory", rewards={{
 raidTotals:record({ runId="two", gamemodeId="raid", status="victory", rewards={{ kind="Item", itemId="gold", amount=500 }} }, 120, 220,
     Session.inventoryGains({gold=601000}, {gold=601500}))
 assert(raidTotals.completed == 2 and raidTotals.rewards["item/gold"] == 1500 and raidTotals.rewards["item/gems"] == nil)
-print("14 session checks passed")
+assert(Session.selectTier("raid", 5, 10, level, function(tier) return tier <= 5 end, 4) == 4)
+assert(Session.selectTier("raid", 5, 99, level, function(tier) return tier <= 5 end, 6) == nil)
+assert(Session.selectTier("raid", 5, 10, level, function(tier) return tier >= 0 end, 0) == 0)
+assert(Session.selectTier("raid", 5, 99, level, function() return true end, 2.5) == nil)
+print("18 session checks passed")

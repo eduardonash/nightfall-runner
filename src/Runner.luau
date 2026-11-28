@@ -2,12 +2,20 @@
 local environment = getgenv()
 local supplied = environment.Config or {}
 assert(type(supplied) == "table", "Config must be a table")
-local defaults = { Enabled = true, TargetRaid = "Auto", Disable3DRendering = true, BlackScreenOverlay = true, WebhookURL = "" }
+local defaults = {
+    Enabled = true, TargetRaid = "Auto", RaidTier = "Auto",
+    AutoAbilities = true, CollectRaidChests = true, UseChestKeys = true, PreferredCard = "second_wind",
+    Disable3DRendering = true, BlackScreenOverlay = true, WebhookURL = "",
+}
 local config = {}
 for key, fallback in pairs(defaults) do
     local value = supplied[key]
     if value == nil then value = fallback end
-    assert(type(value) == type(fallback), "Invalid Config." .. key)
+    if key == "RaidTier" then
+        assert(value == "Auto" or type(value) == "number" and value >= 0 and value % 1 == 0, 'Config.RaidTier must be "Auto" or a nonnegative integer')
+    else
+        assert(type(value) == type(fallback), "Invalid Config." .. key)
+    end
     config[key] = value
 end
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
@@ -150,7 +158,11 @@ function state.setGameVisible(visible)
     if ok then note(visible and "Game view restored; raids continue" or "Black screen and GPU saving enabled") end
     return ok
 end
-overlay = embedded.Overlay().new(player, function() state.setGameVisible(not state.gameVisible) end)
+overlay = embedded.Overlay().new(player, function() state.setGameVisible(not state.gameVisible) end, config, function(key)
+    local id = key:match("^item/(.+)$")
+    local definition = id and Items.tryGet(id)
+    return definition and definition.displayName or key:gsub("^reward/", ""), definition and definition.icon
+end)
 local visuals = saved and saved.visuals
 applyView(visuals and visuals.disableRendering == true or not visuals and config.Disable3DRendering,
     visuals and visuals.blackScreen == true or not visuals and config.BlackScreenOverlay)
@@ -229,7 +241,7 @@ local function selectRaid()
     if weakest == 0 then return nil, "Equip a champion before starting" end
     local desired = config.TargetRaid:lower():gsub("[%W_]", "")
     local maximum = Party.playableTier(access, standing)
-    if state.tierCeiling then maximum = math.min(maximum, state.tierCeiling) end
+    if config.RaidTier == "Auto" and state.tierCeiling then maximum = math.min(maximum, state.tierCeiling) end
     local refusal = "Waiting for the selected raid or unlock requirements"
     for _, pair in ipairs(pairsOffered) do
         local base = Raid.getBase(pair.baseId)
@@ -237,7 +249,7 @@ local function selectRaid()
         if matches then
             local tier = Session.selectTier(pair.baseId, maximum, weakest, Raid.enemyLevel, function(candidate)
                 return Party.isTierPlayable(access, standing, candidate)
-            end)
+            end, config.RaidTier)
             if tier then
                 local plan, reason = Party.chooseChallenge(pair.baseId, tier, context, standing, F.peek(Offers.OfferedPairs))
                 if plan then
@@ -245,13 +257,17 @@ local function selectRaid()
                     if block == "" or block == nil then return plan end
                     refusal = text(block)
                 else refusal = text(reason) end
-            else refusal = "Team levels are below the selected raid's eligible tiers" end
+            else
+                refusal = config.RaidTier == "Auto" and "Team levels are below the selected raid's eligible tiers"
+                    or string.format("Tier %d is locked or unavailable for this raid", config.RaidTier)
+            end
         end
     end
     return nil, refusal
 end
 
 local function buyKeyIfAvailable()
+    if not config.CollectRaidChests or not config.UseChestKeys then return false end
     if Weekly.keyCount(F.peek(Offers.Keys)) > 0 then return false end
     local items, purchases = read("Items") or {}, read("MerchantWeeklyBuys") or {}
     for merchantId, merchant in pairs(Merchants.getAll()) do
@@ -272,12 +288,13 @@ local function buyKeyIfAvailable()
 end
 
 local function collectChest(root)
+    if not config.CollectRaidChests then return false end
     local items = read("Items") or {}
     for _, model in ipairs(workspace:QueryDescendants("Model.Chest, BasePart.Chest")) do
         local id = model:GetAttribute("ChestId")
         local key = model:GetAttribute(Chest.KEY_ATTRIBUTE)
         local eligible = Chest.mayClaim(model:GetAttribute(Chest.ATTRIBUTE), player.UserId)
-        local opens = not key or Chest.opensFor(model:GetAttribute(Chest.FREE_ATTRIBUTE), player.UserId, items[key])
+        local opens = not key or Chest.opensFor(model:GetAttribute(Chest.FREE_ATTRIBUTE), player.UserId, config.UseChestKeys and items[key] or 0)
         if id and eligible and opens and not state.chests[id] and (model:GetPivot().Position - root.Position).Magnitude < 350 then
             perform("chest/" .. id, "Collecting raid chest", function()
                 if not model:IsDescendantOf(workspace) then return true end
@@ -332,8 +349,10 @@ local function fight(root)
         end
     end
     local used = 0
-    for slot, uid in ipairs(F.peek(Roster.ActiveRoster) or {}) do
-        if Abilities.IsReady(uid) then Abilities.ActivateBySlotIndex(slot); used += 1 end
+    if config.AutoAbilities then
+        for slot, uid in ipairs(F.peek(Roster.ActiveRoster) or {}) do
+            if Abilities.IsReady(uid) then Abilities.ActivateBySlotIndex(slot); used += 1 end
+        end
     end
     if used > 0 then note(string.format("Activated %d champion abilities", used)) end
 end
@@ -357,7 +376,7 @@ local function completeRun(now)
             if state.winStreak >= 3 then state.tierCeiling = nil end
         else
             state.winStreak = 0
-            if state.tier and state.tier > 1 then state.tierCeiling = state.tier - 1 end
+            if config.RaidTier == "Auto" and state.tier and state.tier > 1 then state.tierCeiling = state.tier - 1 end
             note("Raid ended: " .. snapshot.status)
         end
         state.settled[snapshot.runId] = true
@@ -404,10 +423,13 @@ local function step(now)
         if remaining then state.detail ..= " · Enemies " .. tostring(remaining) end
         if round then state.detail ..= " · Round " .. tostring(round) end
         local result = state.result
+        state.progress = { stage=stage, arena=arena, maximum=maximum, enemies=remaining }
         if result and result.startedAtServerTime then
-            state.detail ..= " · Run " .. Session.duration(workspace:GetServerTimeNow() - result.startedAtServerTime)
+            state.progress.runTime = Session.duration(workspace:GetServerTimeNow() - result.startedAtServerTime)
+            state.detail ..= " · Run " .. state.progress.runTime
         end
     else
+        state.progress = nil
         state.detail = "Checking offered raids, team levels and entry requirements"
     end
     if F.peek(Transition.Active) then state.status = "Waiting for raid transition"; return end
@@ -431,7 +453,7 @@ local function step(now)
                 state.detail ..= " · Card: " .. tostring(intermission.chosen or "choosing"):gsub("_", " ")
                 if not intermission.chosen and state.cardVote ~= intermission.startedAt then
                     local chosen = intermission.cards[1]
-                    if table.find(intermission.cards, "second_wind") then chosen = "second_wind" end
+                    if table.find(intermission.cards, config.PreferredCard) then chosen = config.PreferredCard end
                     if chosen then
                         Network.Raid_VoteCard:FireServer(chosen)
                         state.cardVote = intermission.startedAt

@@ -18,7 +18,10 @@ function Session.duration(seconds)
     return string.format("%02d:%02d:%02d", seconds // 3600, seconds // 60 % 60, seconds % 60)
 end
 
-function Session.selectTier(baseId, maximum, weakestLevel, enemyLevel, playable)
+function Session.selectTier(baseId, maximum, weakestLevel, enemyLevel, playable, requested)
+    if type(requested) == "number" then
+        return requested >= 0 and requested % 1 == 0 and playable(requested) and requested or nil
+    end
     for tier = maximum, 0, -1 do
         if playable(tier) and enemyLevel(baseId, tier) <= weakestLevel then return tier end
     end
