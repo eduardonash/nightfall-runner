@@ -26,7 +26,7 @@ The black overlay shows status, completed raids, rewards by resource and runtime
 
 Each victory produces one Discord embed with the raid name, server clear time, rewards and session totals. Item rewards combine the server result with positive inventory changes observed during the run, taking the larger count per item to avoid duplication. External gifts during a run can affect that inventory observation. Reports are queued, deduplicated and retried up to three times for transient errors or rate limits. Mentions are disabled.
 
-Set `getgenv().Config.Enabled = false` or run `getgenv().NightfallRunner.stop()` to stop. Re-execution stops the previous runner. Stopping restores 3D rendering and removes the overlay. A new Roblox client requires running the loader again through your executor.
+Set `getgenv().Config.Enabled = false` or run `getgenv().NightfallRunner.stop()` to stop. Re-execution stops the previous runner. Stopping restores 3D rendering and removes the overlay. Closing and reopening Roblox requires a new manual execution. Raid teleports resume automatically.
 
 Raid entry and return use different Roblox places. The runner queues its loader for each teleport and checkpoints counters, totals and pending reports in the executor's local file storage. A session token prevents an older queued copy from restarting after a manual stop or re-execution. New manual executions start a fresh session.
 
@@ -36,4 +36,6 @@ Requires an executor with `getgenv`, `loadstring`, game HTTP loading, `queue_on_
 
 ## Development
 
-Run `./build.ps1` to rebuild the self-contained `NightfallRaid.luau`. Run `luau tests/session.luau` for the reward-accounting and tier-selection checks.
+Run `./build.ps1` to rebuild the self-contained `NightfallRaid.luau`. Run `luau tests/session.luau` for reward accounting, tier selection and restored-run deduplication. Run `luau tests/delivery.luau` for webhook queue persistence and embed checks.
+
+Live validation on November 27, 2026 confirmed raid combat, stage voting, a completed raid with recorded rewards, automatic return to the overworld and entry into a subsequent tier 4 raid. Session totals survived both teleports. Discord delivery needs a configured webhook; no live Discord endpoint was supplied during validation.

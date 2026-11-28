@@ -22,4 +22,7 @@ assert(Session.selectTier("raid", 5, 10, level, function(tier) return tier >= 1 
 local nextModel = Session.new(0)
 local fallback = nextModel:record({ runId = "timing", gamemodeId = "raid", status = "victory", startedAtServerTime = 100, rewards = {} }, 60, 160)
 assert(fallback and fallback.clearSeconds == 60)
-print("9 session checks passed")
+local restored = Session.new(0)
+restored.seen = { ["42"] = true }
+assert(restored:record({ runId = 42, gamemodeId = "raid", status = "victory" }, 60, 160) == nil)
+print("10 session checks passed")

@@ -16,8 +16,10 @@ function Session.new(now)
     local self = { startedAt = now, completed = 0, rewards = {}, seen = {} }
 
     function self:record(snapshot, now, serverNow, observed)
-        if snapshot.gamemodeId ~= "raid" or snapshot.status ~= "victory" or snapshot.runId == nil or self.seen[snapshot.runId] then return nil end
-        self.seen[snapshot.runId] = true
+        if snapshot.gamemodeId ~= "raid" or snapshot.status ~= "victory" or snapshot.runId == nil then return nil end
+        local runKey = tostring(snapshot.runId)
+        if self.seen[runKey] then return nil end
+        self.seen[runKey] = true
         self.completed += 1
         local drops = {}
         for _, reward in ipairs(snapshot.rewards or {}) do
