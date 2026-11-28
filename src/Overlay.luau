@@ -171,11 +171,11 @@ function Overlay.new(player, toggle, _config, resolveReward)
             local lower = state.status:lower()
             status.TextColor3 = lower:match("error") and colors.red or lower:match("waiting") and colors.orange or colors.green
             local current = state.progress or {}
-            local stage = tostring(current.stage or ""):gsub("^Raid %- ", "")
-            progress.Text = stage
+            progress.Text = string.format("Stage %d/%d", current.stageIndex or 0, current.stagesTotal or 0)
             if current.arena then
-                progress.Text ..= (stage ~= "" and "  ·  " or "") .. string.format("Arena %s/%s", tostring(current.arena), tostring(current.maximum or "?"))
+                progress.Text ..= string.format("  ·  Arena %s/%s", tostring(current.arena), tostring(current.maximum or "?"))
             end
+            progress.Text ..= "  ·  Enemies left: " .. tostring(current.enemies or 0)
             completed.Text = "✓  Raids completed " .. amount(session.completed)
             runtime.Text = "Session " .. elapsed
             local keys = {}

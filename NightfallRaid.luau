@@ -245,11 +245,11 @@ function Overlay.new(player, toggle, _config, resolveReward)
             local lower = state.status:lower()
             status.TextColor3 = lower:match("error") and colors.red or lower:match("waiting") and colors.orange or colors.green
             local current = state.progress or {}
-            local stage = tostring(current.stage or ""):gsub("^Raid %- ", "")
-            progress.Text = stage
+            progress.Text = string.format("Stage %d/%d", current.stageIndex or 0, current.stagesTotal or 0)
             if current.arena then
-                progress.Text ..= (stage ~= "" and "  ·  " or "") .. string.format("Arena %s/%s", tostring(current.arena), tostring(current.maximum or "?"))
+                progress.Text ..= string.format("  ·  Arena %s/%s", tostring(current.arena), tostring(current.maximum or "?"))
             end
+            progress.Text ..= "  ·  Enemies left: " .. tostring(current.enemies or 0)
             completed.Text = "✓  Raids completed " .. amount(session.completed)
             runtime.Text = "Session " .. elapsed
             local keys = {}
@@ -478,7 +478,7 @@ local ok,saved=pcall(function()return game:GetService("HttpService"):JSONDecode(
 if not ok or not saved.active or saved.token~=%q then return end
 getgenv().Config=game:GetService("HttpService"):JSONDecode(%q)
 getgenv().NightfallResumeToken=%q
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.3.1/NightfallRaid.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.3.2/NightfallRaid.luau"))()
 ]],sessionFile,state.token,Http:JSONEncode(config),state.token)
 queue(resumeCode)
 local function read(key) return Data[key] and F.peek(Data[key]) end
@@ -777,13 +777,26 @@ local function step(now)
         local maximum = Globals.StageMaxArena and F.peek(Globals.StageMaxArena)
         local stage = Globals.StageLabel and F.peek(Globals.StageLabel)
         local remaining = Globals.StageEnemiesRemaining and F.peek(Globals.StageEnemiesRemaining)
-        local _, _, round = Raid.parseActivityId(F.peek(Globals.ActivityId) or "")
+        local base, tier, round = Raid.parseActivityId(F.peek(Globals.ActivityId) or "")
+        local stagesTotal = base and #Raid.roundsOf(base, tier) or 0
+        local stageIndex = 0
+        local gamemodeState = R:FindFirstChild("GamemodeState")
+        local rawLabel = gamemodeState and gamemodeState:GetAttribute("StageLabel")
+        if type(rawLabel) == "string" and rawLabel ~= "" then
+            local ok, decoded = pcall(Http.JSONDecode, Http, rawLabel)
+            if ok and type(decoded) == "table" then
+                -- Read the numeric localization argument, independent of the player's language.
+                stageIndex = type(decoded.args) == "table" and tonumber(decoded.args.n) or nil
+                if not stageIndex and decoded.template == "{run} - Boss" then stageIndex = stagesTotal end
+                stageIndex = math.clamp(stageIndex or 0, 0, stagesTotal)
+            end
+        end
         state.detail = string.format("Tier %s · Arena %s/%s", tostring(state.tier or "?"), tostring(arena or "?"), tostring(maximum or "?"))
         if stage then state.detail = tostring(stage) .. " · " .. state.detail end
         if remaining then state.detail ..= " · Enemies " .. tostring(remaining) end
         if round then state.detail ..= " · Round " .. tostring(round) end
         local result = state.result
-        state.progress = { stage=stage, arena=arena, maximum=maximum, enemies=remaining }
+        state.progress = { stage=stage, stageIndex=stageIndex, stagesTotal=stagesTotal, arena=arena, maximum=maximum, enemies=remaining }
         if result and result.startedAtServerTime then
             state.progress.runTime = Session.duration(workspace:GetServerTimeNow() - result.startedAtServerTime)
             state.detail ..= " · Run " .. state.progress.runTime
