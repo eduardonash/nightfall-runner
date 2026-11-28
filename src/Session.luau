@@ -1,0 +1,50 @@
+local Session = {}
+
+function Session.duration(seconds)
+    seconds = math.max(0, math.floor(seconds))
+    return string.format("%02d:%02d:%02d", seconds // 3600, seconds // 60 % 60, seconds % 60)
+end
+
+function Session.selectTier(baseId, maximum, weakestLevel, enemyLevel, playable)
+    for tier = maximum, 0, -1 do
+        if playable(tier) and enemyLevel(baseId, tier) <= weakestLevel then return tier end
+    end
+    return nil
+end
+
+function Session.new(now)
+    local self = { startedAt = now, completed = 0, rewards = {}, seen = {} }
+
+    function self:record(snapshot, now, serverNow, observed)
+        if snapshot.gamemodeId ~= "raid" or snapshot.status ~= "victory" or snapshot.runId == nil or self.seen[snapshot.runId] then return nil end
+        self.seen[snapshot.runId] = true
+        self.completed += 1
+        local drops = {}
+        for _, reward in ipairs(snapshot.rewards or {}) do
+            if type(reward.amount) == "number" and reward.amount > 0 then
+                local key = reward.kind == "Item" and "item/" .. tostring(reward.itemId) or "reward/" .. tostring(reward.kind)
+                drops[key] = (drops[key] or 0) + reward.amount
+            end
+        end
+        for id, amount in pairs(observed or {}) do
+            if type(amount) == "number" and amount > 0 then
+                local key = "item/" .. id
+                drops[key] = math.max(drops[key] or 0, amount)
+            end
+        end
+        for key, amount in pairs(drops) do self.rewards[key] = (self.rewards[key] or 0) + amount end
+        return {
+            runId = tostring(snapshot.runId),
+            activityId = snapshot.activityId,
+            clearSeconds = snapshot.clearTimeSeconds or (serverNow and snapshot.startedAtServerTime and math.max(0, serverNow - snapshot.startedAtServerTime)) or 0,
+            drops = drops,
+            completed = self.completed,
+            totals = table.clone(self.rewards),
+            elapsedSeconds = now - self.startedAt,
+        }
+    end
+
+    return self
+end
+
+return Session
