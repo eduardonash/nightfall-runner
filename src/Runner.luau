@@ -354,7 +354,7 @@ local function fight(root)
             if Abilities.IsReady(uid) then Abilities.ActivateBySlotIndex(slot); used += 1 end
         end
     end
-    if used > 0 then note(string.format("Activated %d champion abilities", used)) end
+    if used > 0 then note(string.format("Activated %d champion %s", used, used == 1 and "ability" or "abilities")) end
 end
 
 local function completeRun(now)

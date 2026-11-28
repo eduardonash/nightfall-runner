@@ -95,15 +95,24 @@ function Overlay.new(player, toggle, config, resolveReward)
 
     local function metric(parent, name, title, icon, x, y, width, color)
         local box = frame(parent, name, x, y, width, 80)
-        label(box, "Caption", icon .. "  " .. title, 16, 10, width - 32, 22, 16, color)
+        if icon == "clock" then
+            local clock = frame(box, "ClockIcon", 17, 14, 16, 16)
+            clock.BackgroundTransparency = 1
+            border(clock, color)
+            frame(clock, "MinuteHand", 7, 3, 2, 6, color)
+            frame(clock, "HourHand", 7, 8, 5, 2, color)
+            label(box, "Caption", title, 44, 10, width - 60, 22, 16, color)
+        else
+            label(box, "Caption", icon .. "  " .. title, 16, 10, width - 32, 22, 16, color)
+        end
         return label(box, "Value", "—", 16, 35, width - 32, 34, 27, colors.white)
     end
     local stage = metric(body, "Stage", "STAGE", "◈", 28, 328, 217, colors.orange)
     local arena = metric(body, "Arena", "ARENA", "▦", 257, 328, 217, colors.purple)
     local enemies = metric(body, "Enemies", "ENEMIES", "◎", 486, 328, 217, colors.red)
-    local runTime = metric(body, "RunTime", "RUN TIME", "◷", 715, 328, 217, colors.cyan)
+    local runTime = metric(body, "RunTime", "RUN TIME", "clock", 715, 328, 217, colors.cyan)
     local completed = metric(body, "Completed", "RAIDS COMPLETED", "✓", 28, 424, 440, colors.green)
-    local runtime = metric(body, "Runtime", "SESSION RUNTIME", "◷", 480, 424, 452, colors.cyan)
+    local runtime = metric(body, "Runtime", "SESSION RUNTIME", "clock", 480, 424, 452, colors.cyan)
 
     local rewards = frame(body, "Rewards", 28, 520, 904, 164)
     label(rewards, "Heading", "◆  SESSION REWARDS", 18, 10, 500, 28, 20, colors.gold)
