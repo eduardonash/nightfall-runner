@@ -18,7 +18,7 @@ getgenv().Config = {
     WebhookURL = "",                -- Optional Discord webhook.
 }
 
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/main/NightfallRaid.luau?t=" .. tostring(os.time())))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.3.0/NightfallRaid.luau"))()
 ```
 
 `TargetRaid` selects the raid: `"Auto"`, `"marines"` / `"Marines"`, or `"curse_city"` / `"Curse City"`. The selected raid must be offered and satisfy the game's unlock and team restrictions. An unavailable selection displays its reason and waits.
