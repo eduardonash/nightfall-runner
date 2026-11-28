@@ -91,6 +91,7 @@ function Overlay.new(player, toggle)
     body.BackgroundTransparency = 1
     body.Parent = background
     local layout = Instance.new("UIListLayout")
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
     layout.Padding = UDim.new(0, 10)
     layout.VerticalAlignment = Enum.VerticalAlignment.Center
     layout.Parent = body
@@ -638,8 +639,12 @@ local function step(now)
     if mode == "raid" then
         local arena = Globals.StageCurrentArena and F.peek(Globals.StageCurrentArena)
         local maximum = Globals.StageMaxArena and F.peek(Globals.StageMaxArena)
+        local stage = Globals.StageLabel and F.peek(Globals.StageLabel)
+        local remaining = Globals.StageEnemiesRemaining and F.peek(Globals.StageEnemiesRemaining)
         local _, _, round = Raid.parseActivityId(F.peek(Globals.ActivityId) or "")
         state.detail = string.format("Tier %s · Arena %s/%s", tostring(state.tier or "?"), tostring(arena or "?"), tostring(maximum or "?"))
+        if stage then state.detail = tostring(stage) .. " · " .. state.detail end
+        if remaining then state.detail ..= " · Enemies " .. tostring(remaining) end
         if round then state.detail ..= " · Round " .. tostring(round) end
         local result = state.result
         if result and result.startedAtServerTime then

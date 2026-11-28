@@ -20,6 +20,7 @@ function Overlay.new(player, toggle)
     body.BackgroundTransparency = 1
     body.Parent = background
     local layout = Instance.new("UIListLayout")
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
     layout.Padding = UDim.new(0, 10)
     layout.VerticalAlignment = Enum.VerticalAlignment.Center
     layout.Parent = body
