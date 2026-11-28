@@ -543,6 +543,9 @@ function Cycle.prepareRetry(state,balances,now)
     state.pendingRetryBaseline=table.clone(balances)
     state.baseline=state.pendingRetryBaseline
     state.retryRequestedAt=now
+    state.retryPromptClicked=nil
+    state.retryConfirmed=nil
+    state.nextRetryConfirmationAt=nil
 end
 
 function Cycle.reset(state,balances)
@@ -554,6 +557,7 @@ function Cycle.reset(state,balances)
     state.nextReturn,state.nextOrder,state.reportWaitUntil=nil,nil,nil
     state.retryRequestedAt,state.retryFailed,state.retryThread=nil,nil,nil
     state.returnThread=nil
+    state.retryPromptClicked,state.retryConfirmed,state.nextRetryConfirmationAt=nil,nil,nil
 end
 
 return Cycle
@@ -629,6 +633,79 @@ end
 return Performance
 
 end
+embedded.RetryConfirm = function()
+local Confirm={}
+local positive={yes=true,ok=true,okay=true,confirm=true,retry=true,["retry raid"]=true,["retry run"]=true,["retry trial"]=true,["retry challenge"]=true,["confirm retry"]=true,["yes retry"]=true,["yes restart"]=true,restart=true,continue=true}
+local negative={no=true,cancel=true,back=true}
+local function normalize(text)return (text or ""):lower():gsub("[%p%c]"," "):gsub("%s+"," "):match("^%s*(.-)%s*$")end
+
+function Confirm.matches(texts,captions)
+    if #captions<2 or #captions>4 then return false end
+    local combined=table.concat(texts," "):lower()
+    local topic=combined:find("retry",1,true) or combined:find("restart",1,true) or combined:find("replay",1,true)
+    local question=combined:find("?",1,true) or combined:find("are you sure",1,true) or combined:find("confirm",1,true)
+    if not topic or not question then return false end
+    for _,word in ipairs({"robux","purchase","buy","cost","spend","payment","key","keys"})do
+        if combined:find("%f[%a]"..word.."%f[%A]") then return false end
+    end
+    if combined:find("r$",1,true) then return false end
+    local accept,cancel=false,false
+    for _,caption in ipairs(captions)do
+        accept=accept or positive[normalize(caption)]==true
+        cancel=cancel or negative[normalize(caption)]==true
+    end
+    return accept and cancel
+end
+
+local function visible(object,root)
+    local current=object
+    while current and current~=root do
+        if current:IsA("GuiObject") and not current.Visible then return false end
+        if current:IsA("ScreenGui") and not current.Enabled then return false end
+        current=current.Parent
+    end
+    return current==root
+end
+local function caption(button)
+    if button:IsA("TextButton") and button.Text~="" then return button.Text end
+    for _,label in ipairs(button:QueryDescendants("TextLabel"))do
+        if label.Visible and label.Text~="" then return label.Text end
+    end
+    return ""
+end
+
+function Confirm.accept(root,activate,seen)
+    for _,button in ipairs(root:QueryDescendants("TextButton, ImageButton"))do
+        if not seen[button] and button.Active and visible(button,root) and positive[normalize(caption(button))] then
+            local scope=button.Parent
+            for _=1,6 do
+                if not scope or scope==root or scope:IsA("ScreenGui") then break end
+                if scope:IsA("GuiObject") then
+                    local objects=scope:QueryDescendants("TextLabel, TextButton, ImageButton")
+                    if #objects>50 then break end
+                    local texts,captions={},{}
+                    for _,object in ipairs(objects)do
+                        if visible(object,root) then
+                            if object:IsA("GuiButton") then table.insert(captions,caption(object))
+                            elseif object.Text~="" then table.insert(texts,object.Text)end
+                        end
+                    end
+                    if Confirm.matches(texts,captions) then
+                        local ok,result=pcall(activate,button)
+                        if ok and result~=false then seen[button]=true;return true end
+                        return false
+                    end
+                end
+                scope=scope.Parent
+            end
+        end
+    end
+    return false
+end
+
+return Confirm
+
+end
 -- Standalone runner. All user settings come from getgenv().Config.
 local environment = getgenv()
 local previous=environment.NightfallRunner
@@ -658,7 +735,7 @@ for key, fallback in pairs(defaults) do
     config[key] = value
 end
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
-local state = { version="0.7.0", stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.7.1", stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -723,6 +800,21 @@ local Localize = require(R.Packages.Localize)
 local attackRange = require(R.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
 local Session = embedded.Session()
 local Cycle = embedded.RunCycle()
+local RetryConfirm=embedded.RetryConfirm()
+local function activateRetryButton(button)
+    if type(firesignal)=="function" then firesignal(button.Activated);return true end
+    if type(getconnections)=="function" then
+        local fired=false
+        for _,connection in ipairs(getconnections(button.Activated))do
+            if connection.Enabled and type(connection.Fire)=="function" then
+                local ok=pcall(function()connection:Fire()end)
+                fired=fired or ok
+            end
+        end
+        return fired
+    end
+    return false
+end
 local delivery
 local sessionFile = "nightfall-runner-session.json"
 local resumeToken = environment.NightfallResumeToken
@@ -766,7 +858,7 @@ local ok,saved=pcall(function()return game:GetService("HttpService"):JSONDecode(
 if not ok or not saved.active or saved.token~=%q then return end
 getgenv().Config=game:GetService("HttpService"):JSONDecode(%q)
 getgenv().NightfallResumeToken=%q
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.7.0/NightfallRaid.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.7.1/NightfallRaid.luau"))()
 ]],sessionFile,state.token,Http:JSONEncode(config),state.token)
 queue(resumeCode)
 local function read(key) return Data[key] and F.peek(Data[key]) end
@@ -1112,10 +1204,23 @@ local function completeRun(now)
             note("Requesting a retry of the same raid and tier")
             state.retryThread=task.spawn(function()
                 local ok,result=pcall(Results.SetVote,"retry")
-                if not ok or result==false then state.retryFailed=true end
+                -- Some UI services return false while their confirmation is pending.
+                if not ok then state.retryFailed=true end
             end)
         end
-        if retry~="fallback" then state.status="Retrying the same raid and tier";return true end
+        if retry~="fallback" then
+            if now>=(state.nextRetryConfirmationAt or 0) then
+                state.nextRetryConfirmationAt=now+0.75
+                state.retryPromptClicked=state.retryPromptClicked or setmetatable({},{__mode="k"})
+                if RetryConfirm.accept(player:WaitForChild("PlayerGui"),activateRetryButton,state.retryPromptClicked) then
+                    state.retryRequestedAt=now
+                    state.retryConfirmed=true
+                    note("Accepted the raid retry confirmation")
+                end
+            end
+            state.status=state.retryConfirmed and "Retry confirmed; waiting for the next run" or "Retrying the same raid and tier"
+            return true
+        end
         if state.retryThread then pcall(task.cancel,state.retryThread);state.retryThread=nil end
         state.status="Retry did not start; returning to the world"
     else state.status="Returning to the world to select a raid" end

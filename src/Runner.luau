@@ -27,7 +27,7 @@ for key, fallback in pairs(defaults) do
     config[key] = value
 end
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
-local state = { version="0.7.0", stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.7.1", stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -92,6 +92,21 @@ local Localize = require(R.Packages.Localize)
 local attackRange = require(R.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
 local Session = embedded.Session()
 local Cycle = embedded.RunCycle()
+local RetryConfirm=embedded.RetryConfirm()
+local function activateRetryButton(button)
+    if type(firesignal)=="function" then firesignal(button.Activated);return true end
+    if type(getconnections)=="function" then
+        local fired=false
+        for _,connection in ipairs(getconnections(button.Activated))do
+            if connection.Enabled and type(connection.Fire)=="function" then
+                local ok=pcall(function()connection:Fire()end)
+                fired=fired or ok
+            end
+        end
+        return fired
+    end
+    return false
+end
 local delivery
 local sessionFile = "nightfall-runner-session.json"
 local resumeToken = environment.NightfallResumeToken
@@ -135,7 +150,7 @@ local ok,saved=pcall(function()return game:GetService("HttpService"):JSONDecode(
 if not ok or not saved.active or saved.token~=%q then return end
 getgenv().Config=game:GetService("HttpService"):JSONDecode(%q)
 getgenv().NightfallResumeToken=%q
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.7.0/NightfallRaid.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.7.1/NightfallRaid.luau"))()
 ]],sessionFile,state.token,Http:JSONEncode(config),state.token)
 queue(resumeCode)
 local function read(key) return Data[key] and F.peek(Data[key]) end
@@ -481,10 +496,23 @@ local function completeRun(now)
             note("Requesting a retry of the same raid and tier")
             state.retryThread=task.spawn(function()
                 local ok,result=pcall(Results.SetVote,"retry")
-                if not ok or result==false then state.retryFailed=true end
+                -- Some UI services return false while their confirmation is pending.
+                if not ok then state.retryFailed=true end
             end)
         end
-        if retry~="fallback" then state.status="Retrying the same raid and tier";return true end
+        if retry~="fallback" then
+            if now>=(state.nextRetryConfirmationAt or 0) then
+                state.nextRetryConfirmationAt=now+0.75
+                state.retryPromptClicked=state.retryPromptClicked or setmetatable({},{__mode="k"})
+                if RetryConfirm.accept(player:WaitForChild("PlayerGui"),activateRetryButton,state.retryPromptClicked) then
+                    state.retryRequestedAt=now
+                    state.retryConfirmed=true
+                    note("Accepted the raid retry confirmation")
+                end
+            end
+            state.status=state.retryConfirmed and "Retry confirmed; waiting for the next run" or "Retrying the same raid and tier"
+            return true
+        end
         if state.retryThread then pcall(task.cancel,state.retryThread);state.retryThread=nil end
         state.status="Retry did not start; returning to the world"
     else state.status="Returning to the world to select a raid" end

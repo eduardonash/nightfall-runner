@@ -13,6 +13,9 @@ function Cycle.prepareRetry(state,balances,now)
     state.pendingRetryBaseline=table.clone(balances)
     state.baseline=state.pendingRetryBaseline
     state.retryRequestedAt=now
+    state.retryPromptClicked=nil
+    state.retryConfirmed=nil
+    state.nextRetryConfirmationAt=nil
 end
 
 function Cycle.reset(state,balances)
@@ -24,6 +27,7 @@ function Cycle.reset(state,balances)
     state.nextReturn,state.nextOrder,state.reportWaitUntil=nil,nil,nil
     state.retryRequestedAt,state.retryFailed,state.retryThread=nil,nil,nil
     state.returnThread=nil
+    state.retryPromptClicked,state.retryConfirmed,state.nextRetryConfirmationAt=nil,nil,nil
 end
 
 return Cycle
