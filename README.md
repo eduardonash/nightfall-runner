@@ -2,7 +2,7 @@
 
 A standalone, configuration-only Anime Champions X raid runner. It uses the same verified game interfaces as the main hub and runs independently of VibeUI.
 
-Copy [loader.luau](loader.luau), edit the configuration above the loadstring, then execute it. Keep your configured webhook URL in your private executor copy. Settings remain in the config block; the dashboard displays the selected target and tier.
+Copy [loader.luau](loader.luau), edit the configuration above the loadstring, then execute it. Keep your configured webhook URL in your private executor copy. Settings remain in the config block; the overlay displays the current raid and tier.
 
 ```lua
 getgenv().Config = {
@@ -18,7 +18,7 @@ getgenv().Config = {
     WebhookURL = "",                -- Optional Discord webhook.
 }
 
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.3.0/NightfallRaid.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.3.1/NightfallRaid.luau"))()
 ```
 
 `TargetRaid` selects the raid: `"Auto"`, `"marines"` / `"Marines"`, or `"curse_city"` / `"Curse City"`. The selected raid must be offered and satisfy the game's unlock and team restrictions. An unavailable selection displays its reason and waits.
@@ -29,7 +29,7 @@ It enters the raid, targets enemies and bosses, optionally activates ready abili
 
 Raid entry is free in the verified game version. Challenge keys open reward chests. The runner uses free chests and owned keys. It also checks for affordable game-currency merchant offers for challenge keys, respecting stock limits. The verified merchant catalog currently has no such offer. Robux product purchases require separate user interaction.
 
-The dashboard uses larger text, colored cards and native resource icons. It displays the configured raid and tier, the current raid, live actions, stage, arena, enemies remaining, run time, completed raids and session runtime. Reward cards format numbers with thousands separators. Additional resources appear by scrolling the rewards area. The top-right **Show game · enable 3D** button restores rendering and hides the black screen while raids continue. **Hide game · save GPU** restores the black screen and disables rendering. The view preference survives raid teleports. Anti-AFK uses VirtualUser. The runner unloads an active main-hub dashboard to avoid competing movement controllers.
+The overlay uses centered text directly on black, with restrained colors and native resource icons. It shows the current raid/tier, action, stage and arena, completed raids, session rewards and elapsed session time. Numbers use thousands separators. Additional resources remain accessible by scrolling the reward rows. It omits panels, configuration summaries, recent-action logs, enemy counts and the second timer. Webhook problems appear only when attention is needed. The top-right **Show game · enable 3D** button restores rendering and hides the black screen while raids continue. **Hide game · save GPU** restores the black screen and disables rendering. The view preference survives raid teleports. Anti-AFK uses VirtualUser. The runner unloads an active main-hub dashboard to avoid competing movement controllers.
 
 Each victory produces one Discord embed with the raid name, server clear time, rewards and session totals. Reward totals start at zero and add each completed raid once. The runner waits for loaded player data and saves inventory immediately before departure, preserving that baseline through the teleport. Item rewards combine the server result with positive inventory changes since that baseline, taking the larger count per item to avoid duplication. Existing balances are excluded. A manual start inside a raid captures the loaded inventory at that point; server results still supply earlier recorded run rewards. External gifts during a run can affect inventory observations. Reports are queued, deduplicated and retried up to three times for transient errors or rate limits. Mentions are disabled.
 
