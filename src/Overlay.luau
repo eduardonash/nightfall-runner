@@ -199,7 +199,7 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
                 widgets.rate.Text = "~ " .. amount(rates[key] or 0) .. "/h"
             end
             local webhook = state.webhookStatus:lower()
-            local problem = webhook:match("failed") or webhook:match("invalid") or webhook:match("unavailable") or webhook:match("full") or webhook:match("retry")
+            local problem = webhook:match("failed") or webhook:match("invalid") or webhook:match("unavailable") or webhook:match("unconfirmed") or webhook:match("full") or webhook:match("retry")
             warning.Visible = problem ~= nil
             warning.Text = problem and state.webhookStatus or ""
         end,

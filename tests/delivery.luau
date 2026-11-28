@@ -1,60 +1,105 @@
-local Delivery = require("../src/Delivery")
-local Session = require("../src/Session")
-local state = { stopped=false, webhookStatus="" }
-local describe=function()return "Gold × 10"end
-local duration=function()return "00:01:00"end
-local noHttp=function()error("Payload construction must not make HTTP requests")end
-local http={JSONEncode=function()return "fixture-json"end}
-local options={rates=Session.rates,number=Session.number,info=function(key)return key,"rbxassetid://123"end}
-local url="https://discord.com/api/webhooks/1/fixture"
-local event={runId="run-1",clearSeconds=60,completed=1,elapsedSeconds=1800,drops={},totals={}}
-local queue=Delivery.new(state,url,noHttp,http,describe,duration)
+local Delivery=require("../src/Delivery")
+local Journal=require("../src/SendJournal")
+local Session=require("../src/Session")
+local records={}
+local function copy(source)
+    local result={}
+    for key,value in pairs(source)do result[key]=table.clone(value)end
+    return result
+end
+local journal=Journal.new(function()return copy(records)end,function(value)records=copy(value);return true end)
+local event={runId="run-1",clearSeconds=60,completed=1,elapsedSeconds=1800,
+    drops={["item/gold"]=1000,["item/gems"]=20,["item/raid_medal"]=5},
+    totals={["item/gold"]=1000,["item/gems"]=20,["item/raid_medal"]=5}}
+local options={rates=Session.rates,number=Session.number,info=function(key)return key end}
+local http={JSONEncode=function()return "fixture-json"end,JSONDecode=function()return {retry_after=1}end}
+local function make(request,sendJournal,destination)
+    local state={stopped=false,webhookStatus="",version="0.6.0"}
+    local delivery=Delivery.new(state,"https://discord.com/api/webhooks/"..(destination or "1").."/fixture",request,http,
+        function()return "fallback"end,Session.duration,options,{journal=sendJournal or journal})
+    return delivery,state
+end
+local calls=0
+local inFlightCheckpoint
+local queue
+queue=make(function(args)
+    calls+=1
+    assert(records["1/run-1"].status=="sending")
+    assert(args.Url:match("%?wait=true$"))
+    inFlightCheckpoint=queue:checkpoint()
+    return {StatusCode=200,Body="{}"}
+end)
 queue:enqueue(event,"Marines")
 queue:enqueue(event,"Marines")
 assert(#queue.queue==1)
-local restored=Delivery.new(state,url,noHttp,http,describe,duration)
-restored:restore(queue:checkpoint())
-restored:enqueue(event,"Marines")
-assert(#restored.queue==1)
-assert(restored.queue[1].payload.embeds[1].title=="Raid completed · Marines")
-assert(#restored.queue[1].payload.allowed_mentions.parse==0)
-restored.inFlight=table.remove(restored.queue,1)
-assert(#restored:checkpoint().queue==1)
+local item=table.remove(queue.queue,1)
+queue.inFlight=item
+local embeds=item.payload.embeds
+assert(#embeds==1 and #embeds[1].fields==6)
+assert(embeds[1].fields[4].value:find("🪙 item/gold × 1,000",1,true))
+assert(embeds[1].fields[4].value:find("💎 item/gems × 20",1,true))
+assert(embeds[1].fields[4].value:find("🏅 item/raid_medal × 5",1,true))
+assert(embeds[1].fields[6].value:find("2,000",1,true))
+assert(embeds[1].footer.text:find("v0.6.0",1,true))
+queue:send(item)
+assert(calls==1 and records["1/run-1"].status=="delivered")
+local resumed=make(function()calls+=1;error("Duplicate POST")end)
+resumed:restore(inFlightCheckpoint)
+resumed:send(table.remove(resumed.queue,1))
+assert(calls==1)
+local manual=make(function()calls+=1;error("Manual restart duplicate")end)
+manual:enqueue(event,"Marines")
+manual:send(table.remove(manual.queue,1))
+assert(calls==1)
 
-local rich=Delivery.new(state,url,noHttp,http,describe,duration,options)
-local totals={["item/gold"]=1000,["item/gems"]=20,["item/raid_medal"]=5}
-for i=1,15 do totals["item/material"..i]=i end
-rich:enqueue({runId="rich",clearSeconds=60,completed=1,elapsedSeconds=1800,drops={["item/gold"]=1000},totals=totals},"Marines")
-local item=rich.queue[1]
-assert(#item.payload.embeds==10)
-assert(item.payload.embeds[1].fields[6].name=="Approximate gains per hour")
-assert(item.payload.embeds[2].description:find("2,000",1,true))
-assert(item.payload.embeds[2].author.name=="🪙 item/gold")
-assert(item.payload.embeds[3].author.name=="💎 item/gems")
-assert(item.payload.embeds[4].author.name=="🏅 item/raid_medal")
-local mime,body,count=rich:requestBody(item)
-assert(mime=="application/json" and body=="fixture-json" and count==9)
-assert(item.payload.attachments==nil and item.icons==nil)
-local textSize=0
-for _,embed in ipairs(item.payload.embeds) do
-    assert(not embed.author or embed.author.icon_url==nil)
-    textSize+=#(embed.title or "")+#(embed.description or "")+(embed.author and #embed.author.name or 0)+(embed.footer and #embed.footer.text or 0)
-    for _,field in ipairs(embed.fields or {})do assert(#field.value<=1024);textSize+=#field.name+#field.value end
-end
-assert(textSize<=6000)
+-- Lost acknowledgement after Discord may have accepted the message: do not replay.
+local lostEvent=table.clone(event);lostEvent.runId="lost"
+local lostCalls=0
+local lost,lostState=make(function()lostCalls+=1;error("network timeout")end)
+lost:enqueue(lostEvent,"Marines")
+lost:send(table.remove(lost.queue,1))
+assert(records["1/lost"].status=="uncertain" and #lost.queue==0)
+local lostResume=make(function()lostCalls+=1;error("Uncertain replay")end)
+lostResume:enqueue(lostEvent,"Marines")
+lostResume:send(table.remove(lostResume.queue,1))
+assert(lostCalls==1 and lostState.webhookStatus:find("unconfirmed",1,true))
 
-local legacy={attempts=0,icons={["1"]="118427931217119",["2"]="89926685231657",["3"]="107925201532487"},payload={
-    attachments={{id=0,filename="resource_118427931217119.png"}},
-    embeds={{author={name="Gold",icon_url="https://tr.rbxcdn.com/placeholder.png"}},
-        {author={name="Gems",icon_url="attachment://resource_89926685231657.png"}},
-        {author={name="Raid Medals",icon_url="https://tr.rbxcdn.com/placeholder.png"}}},
-}}
-rich:requestBody(legacy)
-assert(legacy.payload.embeds[1].author.name=="🪙 Gold")
-assert(legacy.payload.embeds[2].author.name=="💎 Gems")
-assert(legacy.payload.embeds[3].author.name=="🏅 Raid Medals")
-assert(legacy.payload.attachments==nil and legacy.icons==nil and legacy.emojiVersion==1)
-for _,embed in ipairs(legacy.payload.embeds) do assert(embed.author.icon_url==nil) end
-rich:requestBody(legacy)
-assert(legacy.payload.embeds[1].author.name=="🪙 Gold")
-print("Webhook queue, rates, emoji icons and legacy migration checks passed")
+-- A crash after POST but before the response is processed leaves a durable reservation.
+local crashEvent=table.clone(event);crashEvent.runId="crash"
+local crashing,crashState
+local crashCalls=0
+crashing,crashState=make(function()crashCalls+=1;crashState.stopped=true;return {StatusCode=200}end)
+crashing:enqueue(crashEvent,"Marines")
+crashing:send(table.remove(crashing.queue,1))
+assert(records["1/crash"].status=="sending")
+local crashResume=make(function()crashCalls+=1;error("Crash replay")end)
+crashResume:enqueue(crashEvent,"Marines")
+crashResume:send(table.remove(crashResume.queue,1))
+assert(crashCalls==1)
+
+-- Only explicit rate-limit rejection is retried.
+local limitedEvent=table.clone(event);limitedEvent.runId="limited"
+local limitedCalls=0
+local limited=make(function()
+    limitedCalls+=1
+    return {StatusCode=limitedCalls==1 and 429 or 200,Body="fixture"}
+end)
+limited:enqueue(limitedEvent,"Marines")
+limited:send(table.remove(limited.queue,1))
+assert(#limited.queue==1 and records["1/limited"]==nil)
+limited:send(table.remove(limited.queue,1))
+assert(limitedCalls==2 and records["1/limited"].status=="delivered")
+local failing=Journal.new(function()return {}end,function()return false end)
+local storageCalls=0
+local paused,pausedState=make(function()storageCalls+=1 end,failing)
+paused:enqueue(event,"Marines")
+paused:send(table.remove(paused.queue,1))
+assert(storageCalls==0 and #paused.queue==1 and pausedState.webhookStatus:find("unavailable",1,true))
+local other=make(function()calls+=1;return {StatusCode=200}end,nil,"2")
+other:enqueue(event,"Marines")
+other:send(table.remove(other.queue,1))
+assert(calls==2)
+local legacy=make(function()error("Unidentifiable old report must not be sent")end)
+legacy:restore({queue={{attempts=0,payload={embeds={{title="Old report"}}}}},seen={}})
+assert(#legacy.queue==0)
+print("Webhook emoji, single-embed, durable deduplication, crash, timeout, restart and rate-limit checks passed")

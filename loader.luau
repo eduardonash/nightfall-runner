@@ -11,4 +11,4 @@ getgenv().Config = {
     WebhookURL = "",                -- Optional Discord webhook. Keep your configured copy private.
 }
 
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.5.2/NightfallRaid.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.6.0/NightfallRaid.luau"))()

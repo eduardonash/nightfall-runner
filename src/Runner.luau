@@ -1,5 +1,10 @@
 -- Standalone runner. All user settings come from getgenv().Config.
 local environment = getgenv()
+local previous=environment.NightfallRunner
+if environment.NightfallResumeToken and previous and not previous.stopped and previous.token==environment.NightfallResumeToken then
+    environment.NightfallResumeToken=nil
+    return previous
+end
 local supplied = environment.Config or {}
 assert(type(supplied) == "table", "Config must be a table")
 local defaults = {
@@ -19,7 +24,7 @@ for key, fallback in pairs(defaults) do
     config[key] = value
 end
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
-local state = { stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.6.0", stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -121,7 +126,7 @@ local ok,saved=pcall(function()return game:GetService("HttpService"):JSONDecode(
 if not ok or not saved.active or saved.token~=%q then return end
 getgenv().Config=game:GetService("HttpService"):JSONDecode(%q)
 getgenv().NightfallResumeToken=%q
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.5.2/NightfallRaid.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.6.0/NightfallRaid.luau"))()
 ]],sessionFile,state.token,Http:JSONEncode(config),state.token)
 queue(resumeCode)
 local function read(key) return Data[key] and F.peek(Data[key]) end
@@ -148,8 +153,19 @@ local function resourceInfo(key)
     local definition = id and Items.tryGet(id)
     return definition and definition.displayName or key:gsub("^reward/", ""), definition and definition.icon
 end
+local sendJournal=embedded.SendJournal().new(function()
+    local file="nightfall-webhook-sends.json"
+    if not isfile(file) then return {} end
+    local decoded=Http:JSONDecode(readfile(file))
+    assert(decoded.version==1 and type(decoded.records)=="table","Invalid webhook send journal")
+    return decoded.records
+end,function(records)
+    writefile("nightfall-webhook-sends.json",Http:JSONEncode({version=1,records=records}))
+    return true
+end)
 delivery = embedded.Delivery().new(state, config.WebhookURL, request or http_request or (syn and syn.request), Http, describe, Session.duration,
-    { rates=Session.rates, number=Session.number, info=resourceInfo })
+    { rates=Session.rates, number=Session.number, info=resourceInfo },
+    {journal=sendJournal,changed=function()checkpoint(true)end})
 if saved and saved.accountingVersion == 2 and saved.delivery then delivery:restore(saved.delivery) end
 local function applyView(disableRendering, blackScreen)
     local ok = pcall(RunService.Set3dRenderingEnabled, RunService, not disableRendering)
@@ -577,7 +593,7 @@ end
 
 function state.snapshot()
     local elapsed = os.clock() - session.startedAt
-    return { status = state.status, detail = state.detail, lastAction = state.lastAction, gameVisible = state.gameVisible, raidsCompleted = session.completed, rewards = table.clone(session.rewards), rates = Session.rates(session.rewards, elapsed), runtimeSeconds = elapsed, webhook = state.webhookStatus, stopped = state.stopped }
+    return { version=state.version, status = state.status, detail = state.detail, lastAction = state.lastAction, gameVisible = state.gameVisible, raidsCompleted = session.completed, rewards = table.clone(session.rewards), rates = Session.rates(session.rewards, elapsed), runtimeSeconds = elapsed, webhook = state.webhookStatus, stopped = state.stopped }
 end
 task.spawn(function()
     local failures, nextOverlay, nextCheckpoint = 0, 0, 0
