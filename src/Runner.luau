@@ -10,7 +10,9 @@ assert(type(supplied) == "table", "Config must be a table")
 local defaults = {
     Enabled = true, TargetRaid = "Auto", RaidTier = "Auto",
     AutoRetry = true, BoostFPS = true, FPSCap = 30,
-    AutoAbilities = true, CollectRaidChests = true, UseChestKeys = true, PreferredCard = "Auto",
+    AutoAbilities = true,
+    AbilitiesOnGuardBreak = false,
+    CollectRaidChests = true, UseChestKeys = true, PreferredCard = "Auto",
     Disable3DRendering = true, BlackScreenOverlay = true, WebhookURL = "",
 }
 local config = {}
@@ -27,7 +29,7 @@ for key, fallback in pairs(defaults) do
     config[key] = value
 end
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
-local state = { version="0.7.1", stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.7.2", stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -88,6 +90,7 @@ local Replicator = require(R.Client.replicator)
 local Focus = require(R.Client.HostileFocus)
 local Abilities = require(R.Client.services.ClientChampionAbilityService)
 local Roster = require(R.Client.services.ClientRosterService)
+local AbilityGuard=embedded.AbilityGuard()
 local Localize = require(R.Packages.Localize)
 local attackRange = require(R.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
 local Session = embedded.Session()
@@ -449,7 +452,7 @@ local function fight(root)
         end
     end
     local used = 0
-    if config.AutoAbilities then
+    if AbilityGuard.allows(config,best.pack,engaged,world,C,Packs) then
         for slot, uid in ipairs(F.peek(Roster.ActiveRoster) or {}) do
             if Abilities.IsReady(uid) then Abilities.ActivateBySlotIndex(slot); used += 1 end
         end

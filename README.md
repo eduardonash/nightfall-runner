@@ -13,6 +13,7 @@ getgenv().Config = {
     BoostFPS = true,               -- Reversible reduction of visual effects, shadows and mesh detail.
     FPSCap = 30,                   -- 0 leaves the current frame limit unchanged.
     AutoAbilities = true,          -- Activate ready champion abilities.
+    AbilitiesOnGuardBreak = false, -- True: only cast against an engaged enemy with broken guard.
     CollectRaidChests = true,      -- Open eligible raid chests.
     UseChestKeys = true,           -- False: free chests only; preserve owned keys.
     PreferredCard = "Auto", -- Automatic ranking; a card ID only breaks equal-score ties.
@@ -49,6 +50,8 @@ Raid entry and return use different Roblox places. The runner queues its loader 
 `FPSCap` defaults to 30 for unattended running. Set another positive integer up to 1000, or use 0 to leave the current cap untouched. A positive limit requires executor `setfpscap` support. The original cap is retained through raid teleports and restored on stop when `getfpscap` is available; otherwise stopping removes the custom limit. Unsupported FPS controls are reported without stopping raid automation.
 
 ## Runtime
+
+`AbilitiesOnGuardBreak = true` requires `AutoAbilities = true` and waits until an enemy in the engaged target group has broken guard. It applies to regular enemies and bosses. Enemies without shields do not trigger abilities in this mode. Set it to `false` to use ready abilities normally.
 
 Requires an executor with `getgenv`, `loadstring`, game HTTP loading, `queue_on_teleport`, executor file support and the native game module environment. Webhooks require `request`, `http_request` or `syn.request`. Rendering and anti-AFK capabilities depend on the executor. The webhook URL is passed through the executor's private teleport queue. No webhook URL is embedded in the repository.
 

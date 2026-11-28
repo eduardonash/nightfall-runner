@@ -6,6 +6,7 @@ getgenv().Config = {
     BoostFPS = true,               -- Reduce visual effects, shadows and mesh detail. Preserve geometry.
     FPSCap = 30,                   -- Optional frame limit. 0 leaves the current limit unchanged.
     AutoAbilities = true,          -- Activate ready champion abilities.
+    AbilitiesOnGuardBreak = false, -- True: only cast against an engaged enemy with broken guard.
     CollectRaidChests = true,      -- Open eligible chests during raids.
     UseChestKeys = true,           -- False: open only free chests and preserve your keys.
     PreferredCard = "Auto", -- Automatic ranking; a card ID only breaks equal-score ties.
