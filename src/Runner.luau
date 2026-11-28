@@ -121,7 +121,7 @@ local ok,saved=pcall(function()return game:GetService("HttpService"):JSONDecode(
 if not ok or not saved.active or saved.token~=%q then return end
 getgenv().Config=game:GetService("HttpService"):JSONDecode(%q)
 getgenv().NightfallResumeToken=%q
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.5.0/NightfallRaid.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.5.1/NightfallRaid.luau"))()
 ]],sessionFile,state.token,Http:JSONEncode(config),state.token)
 queue(resumeCode)
 local function read(key) return Data[key] and F.peek(Data[key]) end
@@ -418,6 +418,7 @@ local function completeRun(now)
         if event then
             local name = state.raidName or "Raid"
             delivery:enqueue(event, name)
+            state.reportWaitUntil=now+15
             note("Raid completed; session rewards updated")
             state.winStreak = (state.winStreak or 0) + 1
             if state.winStreak >= 3 then state.tierCeiling = nil end
@@ -428,6 +429,10 @@ local function completeRun(now)
         end
         state.settled[snapshot.runId] = true
         checkpoint(true)
+    end
+    if config.WebhookURL~="" and (delivery.busy or #delivery.queue>0) and now<(state.reportWaitUntil or 0) then
+        state.status="Sending raid results and icons"
+        return true
     end
     if now >= (state.nextReturn or 0) then
         state.status = "Returning to the world to restart"

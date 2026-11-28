@@ -303,7 +303,7 @@ embedded.Delivery = function()
 local Delivery = {}
 
 function Delivery.new(state, url, requestFunction, http, describe, duration, resources)
-    local self = { queue = {}, busy = false, nextAt = 0, seen = {}, iconCache = {} }
+    local self = { queue = {}, busy = false, nextAt = 0, seen = {}, iconCache = {}, imageCache = {} }
     local valid = url == "" or url:match("^https://discord%.com/api/webhooks/%d+/[%w_-]+$") or url:match("^https://discordapp%.com/api/webhooks/%d+/[%w_-]+$")
     if not valid then state.webhookStatus = "Webhook URL is invalid" end
     if url ~= "" and type(requestFunction) ~= "function" then state.webhookStatus = "Executor HTTP requests unavailable" end
@@ -392,10 +392,53 @@ function Delivery.new(state, url, requestFunction, http, describe, duration, res
                 end
             end
         end
+        local files,byAsset = {},{}
         for index,id in pairs(item.icons or {}) do
             local embed = item.payload.embeds[tonumber(index)]
-            if embed and self.iconCache[id] then embed.author.icon_url=self.iconCache[id] end
+            if embed and embed.author then
+                -- Discard old CDN URLs and attachment references restored from checkpoints.
+                embed.author.icon_url=nil
+                if not self.imageCache[id] and self.iconCache[id] then
+                    local ok,response=pcall(requestFunction,{Url=self.iconCache[id],Method="GET"})
+                    local body=ok and type(response)=="table" and response.Body
+                    if ok and type(response)=="table" and tonumber(response.StatusCode)==200 and type(body)=="string"
+                        and #body<=512000 and body:sub(1,8)=="\137PNG\r\n\26\n" then
+                        self.imageCache[id]=body
+                    end
+                end
+                if self.imageCache[id] then
+                    local filename="resource_" .. id .. ".png"
+                    if not byAsset[id] then
+                        table.insert(files,{filename=filename,body=self.imageCache[id]})
+                        byAsset[id]=true
+                    end
+                    embed.author.icon_url="attachment://" .. filename
+                end
+            end
         end
+        return files
+    end
+
+    function self:requestBody(item)
+        local ok,files=pcall(self.resolveIcons,self,item)
+        if not ok then
+            files={}
+            for _,embed in ipairs(item.payload.embeds) do
+                if embed.author then embed.author.icon_url=nil end
+            end
+        end
+        item.payload.attachments=nil
+        if #files==0 then return "application/json",http:JSONEncode(item.payload),0 end
+        local attachments={}
+        for index,file in ipairs(files) do table.insert(attachments,{id=index-1,filename=file.filename}) end
+        item.payload.attachments=attachments
+        local boundary="NightfallRaid_" .. string.format("%.0f",os.clock()*1000000) .. "_" .. item.attempts
+        local parts={"--"..boundary..'\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n'..http:JSONEncode(item.payload).."\r\n"}
+        for index,file in ipairs(files) do
+            table.insert(parts,"--"..boundary..'\r\nContent-Disposition: form-data; name="files['..(index-1)..']"; filename="'..file.filename..'"\r\nContent-Type: image/png\r\n\r\n'..file.body.."\r\n")
+        end
+        table.insert(parts,"--"..boundary.."--\r\n")
+        return "multipart/form-data; boundary="..boundary,table.concat(parts),#files
     end
 
     function self:tick(now)
@@ -405,11 +448,10 @@ function Delivery.new(state, url, requestFunction, http, describe, duration, res
         self.inFlight = item
         task.spawn(function()
             if state.stopped then return end
-            -- Missing thumbnails must not prevent delivery of the rewards report.
-            pcall(function() self:resolveIcons(item) end)
+            local contentType,body,iconCount=self:requestBody(item)
             if state.stopped then return end
             local ok, result = pcall(requestFunction, {
-                Url = url, Method = "POST", Headers = { ["Content-Type"] = "application/json" }, Body = http:JSONEncode(item.payload),
+                Url = url .. "?wait=true", Method = "POST", Headers = { ["Content-Type"] = contentType }, Body = body,
             })
             if state.stopped then return end
             self.busy = false
@@ -417,6 +459,19 @@ function Delivery.new(state, url, requestFunction, http, describe, duration, res
             local code = ok and type(result)=="table" and tonumber(result.StatusCode)
             if code and code >= 200 and code < 300 then
                 state.webhookStatus = "Webhook delivered"
+                state.webhookIconCount = iconCount
+                state.webhookConfirmedIcons=nil
+                if code==200 and type(result.Body)=="string" then
+                    local decoded,message=pcall(http.JSONDecode,http,result.Body)
+                    if decoded and type(message)=="table" and type(message.attachments)=="table" then
+                        local confirmed=0
+                        for _,attachment in ipairs(message.attachments) do
+                            if type(attachment.filename)=="string" and attachment.filename:match("^resource_%d+%.png$") then confirmed+=1 end
+                        end
+                        state.webhookConfirmedIcons=confirmed
+                    end
+                end
+                if iconCount==0 and next(item.icons or {}) then state.webhookStatus="Webhook delivered · icons unavailable" end
                 self.nextAt = os.clock() + 1
                 return
             end
@@ -613,7 +668,7 @@ local ok,saved=pcall(function()return game:GetService("HttpService"):JSONDecode(
 if not ok or not saved.active or saved.token~=%q then return end
 getgenv().Config=game:GetService("HttpService"):JSONDecode(%q)
 getgenv().NightfallResumeToken=%q
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.5.0/NightfallRaid.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.5.1/NightfallRaid.luau"))()
 ]],sessionFile,state.token,Http:JSONEncode(config),state.token)
 queue(resumeCode)
 local function read(key) return Data[key] and F.peek(Data[key]) end
@@ -910,6 +965,7 @@ local function completeRun(now)
         if event then
             local name = state.raidName or "Raid"
             delivery:enqueue(event, name)
+            state.reportWaitUntil=now+15
             note("Raid completed; session rewards updated")
             state.winStreak = (state.winStreak or 0) + 1
             if state.winStreak >= 3 then state.tierCeiling = nil end
@@ -920,6 +976,10 @@ local function completeRun(now)
         end
         state.settled[snapshot.runId] = true
         checkpoint(true)
+    end
+    if config.WebhookURL~="" and (delivery.busy or #delivery.queue>0) and now<(state.reportWaitUntil or 0) then
+        state.status="Sending raid results and icons"
+        return true
     end
     if now >= (state.nextReturn or 0) then
         state.status = "Returning to the world to restart"
