@@ -9,6 +9,7 @@ local supplied = environment.Config or {}
 assert(type(supplied) == "table", "Config must be a table")
 local defaults = {
     Enabled = true, TargetRaid = "Auto", RaidTier = "Auto",
+    AutoRetry = true, BoostFPS = true, FPSCap = 30,
     AutoAbilities = true, CollectRaidChests = true, UseChestKeys = true, PreferredCard = "Auto",
     Disable3DRendering = true, BlackScreenOverlay = true, WebhookURL = "",
 }
@@ -18,19 +19,21 @@ for key, fallback in pairs(defaults) do
     if value == nil then value = fallback end
     if key == "RaidTier" then
         assert(value == "Auto" or type(value) == "number" and value >= 0 and value % 1 == 0, 'Config.RaidTier must be "Auto" or a nonnegative integer')
+    elseif key=="FPSCap" then
+        assert(type(value)=="number" and value>=0 and value<=1000 and value%1==0,"Config.FPSCap must be an integer from 0 to 1000")
     else
         assert(type(value) == type(fallback), "Invalid Config." .. key)
     end
     config[key] = value
 end
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
-local state = { version="0.6.0", stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.7.0", stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
 environment.NightfallRunner = state
 local connections = {}
-local renderDisabled, overlay = false, nil
+local renderDisabled, overlay, performance = false, nil, nil
 local checkpoint
 local RunService = game:GetService("RunService")
 function state.stop(reason)
@@ -39,12 +42,16 @@ function state.stop(reason)
     state.status = reason or "Stopped"
     if checkpoint then checkpoint(false) end
     for _, connection in ipairs(connections) do connection:Disconnect() end
+    if state.retryThread then pcall(task.cancel,state.retryThread) end
+    if state.returnThread then pcall(task.cancel,state.returnThread) end
+    if performance then performance:destroy() end
     if overlay then overlay:destroy() end
     if renderDisabled then pcall(RunService.Set3dRenderingEnabled, RunService, true) end
 end
 if not config.Enabled then state.stop("Disabled in Config"); return state end
 if environment.AnimeChampionsDashboard and environment.AnimeChampionsDashboard.unload then environment.AnimeChampionsDashboard.unload() end
 while not game:IsLoaded() do task.wait(0.2) end
+if state.stopped or environment.NightfallRunner~=state then return state end
 local R = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
@@ -84,6 +91,7 @@ local Roster = require(R.Client.services.ClientRosterService)
 local Localize = require(R.Packages.Localize)
 local attackRange = require(R.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
 local Session = embedded.Session()
+local Cycle = embedded.RunCycle()
 local delivery
 local sessionFile = "nightfall-runner-session.json"
 local resumeToken = environment.NightfallResumeToken
@@ -112,6 +120,7 @@ checkpoint = function(active)
     local payload = {
         active=active, token=state.token, savedAt=os.time(), elapsed=os.clock()-session.startedAt,
         accountingVersion=2, baseline=state.baseline, visuals=state.visuals,
+        performance=performance and performance:checkpoint() or nil,
         completed=session.completed, rewards=session.rewards, seen=session.seen,
         raidName=state.raidName, tier=state.tier, tierCeiling=state.tierCeiling, winStreak=state.winStreak,
         delivery=delivery and delivery:checkpoint() or nil,
@@ -126,7 +135,7 @@ local ok,saved=pcall(function()return game:GetService("HttpService"):JSONDecode(
 if not ok or not saved.active or saved.token~=%q then return end
 getgenv().Config=game:GetService("HttpService"):JSONDecode(%q)
 getgenv().NightfallResumeToken=%q
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.6.0/NightfallRaid.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.7.0/NightfallRaid.luau"))()
 ]],sessionFile,state.token,Http:JSONEncode(config),state.token)
 queue(resumeCode)
 local function read(key) return Data[key] and F.peek(Data[key]) end
@@ -167,6 +176,11 @@ delivery = embedded.Delivery().new(state, config.WebhookURL, request or http_req
     { rates=Session.rates, number=Session.number, info=resourceInfo },
     {journal=sendJournal,changed=function()checkpoint(true)end})
 if saved and saved.accountingVersion == 2 and saved.delivery then delivery:restore(saved.delivery) end
+performance=embedded.Performance().new(config,{world=workspace,lighting=game:GetService("Lighting")},{
+    setFPS=setfpscap or environment.set_fps_cap,getFPS=getfpscap or environment.get_fps_cap,
+    meshPerformance=Enum.RenderFidelity.Performance,hiddenParticles=NumberSequence.new(1),defer=task.defer,
+},saved and saved.performance)
+state.performanceNote=performance.warning
 local function applyView(disableRendering, blackScreen)
     local ok = pcall(RunService.Set3dRenderingEnabled, RunService, not disableRendering)
     if ok then renderDisabled = disableRendering end
@@ -199,8 +213,17 @@ connect(player.Idled, function()
         virtualUser:ClickButton2(Vector2.new())
     end)
 end)
+local function resetRaidState(balances)
+    if state.retryThread then pcall(task.cancel,state.retryThread)end
+    if state.returnThread then pcall(task.cancel,state.returnThread)end
+    Cycle.reset(state,balances)
+end
 connect(Network.MatchResults_Snapshot.OnClientEvent, function(snapshot)
     if snapshot.gamemodeId ~= "raid" then return end
+    if snapshot.status=="ongoing" and state.activeRunId and state.activeRunId~=snapshot.runId then
+        resetRaidState(read("Items"))
+    end
+    state.activeRunId=snapshot.runId
     state.result = snapshot
     if snapshot.status ~= "ongoing" and state.resultRun ~= snapshot.runId then
         state.resultRun = snapshot.runId
@@ -208,9 +231,8 @@ connect(Network.MatchResults_Snapshot.OnClientEvent, function(snapshot)
     end
 end)
 connect(Network.Gamemode_RunReset.OnClientEvent, function()
-    state.result, state.resultRun, state.finishedAt = nil, nil, nil
-    state.chests = {}
-    state.cardVote, state.nextReady, state.departureAt = nil, nil, nil
+    resetRaidState(read("Items"))
+    note("New raid started; reward baseline reset")
 end)
 
 local function perform(key, label, callback)
@@ -450,10 +472,28 @@ local function completeRun(now)
         state.status="Sending raid results and icons"
         return true
     end
+    local action=Cycle.action(config,snapshot.status)
+    if action=="retry" then
+        local retry=Cycle.retryState(state.retryRequestedAt,now,state.retryFailed)
+        if retry=="request" then
+            Cycle.prepareRetry(state,read("Items"),now)
+            checkpoint(true)
+            note("Requesting a retry of the same raid and tier")
+            state.retryThread=task.spawn(function()
+                local ok,result=pcall(Results.SetVote,"retry")
+                if not ok or result==false then state.retryFailed=true end
+            end)
+        end
+        if retry~="fallback" then state.status="Retrying the same raid and tier";return true end
+        if state.retryThread then pcall(task.cancel,state.retryThread);state.retryThread=nil end
+        state.status="Retry did not start; returning to the world"
+    else state.status="Returning to the world to select a raid" end
     if now >= (state.nextReturn or 0) then
-        state.status = "Returning to the world to restart"
-        Results.SetVote("lobby")
-        state.nextReturn = now + 12
+        state.nextReturn=now+12
+        state.returnThread=task.spawn(function()
+            local ok,reason=pcall(Results.SetVote,"lobby")
+            if not ok then note("Return vote failed: "..tostring(reason)) end
+        end)
     end
     return true
 end
@@ -469,10 +509,7 @@ local function step(now)
         state.mode = mode
         if mode == "raid" then
             -- Keep the pre-departure snapshot across the raid teleport.
-            if not state.baseline then state.baseline = table.clone(read("Items")) end
-            state.chests = {}
-            state.result, state.resultRun, state.finishedAt = nil, nil, nil
-            state.nextReturn = nil
+            resetRaidState(state.baseline or read("Items"))
             local base,tier=Raid.parseActivityId(F.peek(Globals.ActivityId) or "")
             if base then state.raidName=Raid.getTitle(base.id,tier); state.tier=tier end
             note("Raid loaded; inventory baseline ready")
@@ -481,6 +518,7 @@ local function step(now)
         end
     end
     if mode == "raid" then
+        if not state.baseline then state.baseline=table.clone(read("Items"))end
         local arena = Globals.StageCurrentArena and F.peek(Globals.StageCurrentArena)
         local maximum = Globals.StageMaxArena and F.peek(Globals.StageMaxArena)
         local stage = Globals.StageLabel and F.peek(Globals.StageLabel)
@@ -593,7 +631,7 @@ end
 
 function state.snapshot()
     local elapsed = os.clock() - session.startedAt
-    return { version=state.version, status = state.status, detail = state.detail, lastAction = state.lastAction, gameVisible = state.gameVisible, raidsCompleted = session.completed, rewards = table.clone(session.rewards), rates = Session.rates(session.rewards, elapsed), runtimeSeconds = elapsed, webhook = state.webhookStatus, stopped = state.stopped }
+    return { version=state.version, status = state.status, detail = state.detail, lastAction = state.lastAction, gameVisible = state.gameVisible, raidsCompleted = session.completed, rewards = table.clone(session.rewards), rates = Session.rates(session.rewards, elapsed), runtimeSeconds = elapsed, webhook = state.webhookStatus, performance=state.performanceNote, fpsCap=performance and performance.appliedFPS, stopped = state.stopped }
 end
 task.spawn(function()
     local failures, nextOverlay, nextCheckpoint = 0, 0, 0

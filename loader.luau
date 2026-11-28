@@ -2,6 +2,9 @@ getgenv().Config = {
     Enabled = true,                -- Set false to stop the runner.
     TargetRaid = "Auto",            -- Auto, marines, or curse_city. Display names also work.
     RaidTier = "Auto",              -- Auto or an exact unlocked tier number, e.g. 4. Tier 0 is introductory.
+    AutoRetry = true,              -- Repeat the same raid/tier after wins. False returns to the world.
+    BoostFPS = true,               -- Reduce visual effects, shadows and mesh detail. Preserve geometry.
+    FPSCap = 30,                   -- Optional frame limit. 0 leaves the current limit unchanged.
     AutoAbilities = true,          -- Activate ready champion abilities.
     CollectRaidChests = true,      -- Open eligible chests during raids.
     UseChestKeys = true,           -- False: open only free chests and preserve your keys.
@@ -11,4 +14,4 @@ getgenv().Config = {
     WebhookURL = "",                -- Optional Discord webhook. Keep your configured copy private.
 }
 
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.6.0/NightfallRaid.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.7.0/NightfallRaid.luau"))()

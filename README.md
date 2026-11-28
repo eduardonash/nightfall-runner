@@ -9,6 +9,9 @@ getgenv().Config = {
     Enabled = true,                -- Master switch.
     TargetRaid = "Auto",            -- Auto, marines, curse_city, or the displayed raid name.
     RaidTier = "Auto",              -- Auto or an exact unlocked tier number, e.g. 4. 0 = introductory.
+    AutoRetry = true,              -- Repeat the same raid and tier after a win.
+    BoostFPS = true,               -- Reversible reduction of visual effects, shadows and mesh detail.
+    FPSCap = 30,                   -- 0 leaves the current frame limit unchanged.
     AutoAbilities = true,          -- Activate ready champion abilities.
     CollectRaidChests = true,      -- Open eligible raid chests.
     UseChestKeys = true,           -- False: free chests only; preserve owned keys.
@@ -18,14 +21,16 @@ getgenv().Config = {
     WebhookURL = "",                -- Optional Discord webhook.
 }
 
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.6.0/NightfallRaid.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/v0.7.0/NightfallRaid.luau"))()
 ```
 
 `TargetRaid` selects the raid: `"Auto"`, `"marines"` / `"Marines"`, or `"curse_city"` / `"Curse City"`. The selected raid must be offered and satisfy the game's unlock and team restrictions. An unavailable selection displays its reason and waits.
 
 `RaidTier = "Auto"` chooses the highest unlocked tier whose enemy level is at most the weakest equipped champion's level. Defeat lowers the automatic tier ceiling; three wins remove that ceiling. A numeric `RaidTier`, such as `RaidTier = 4`, requests that exact tier and keeps it after defeats. A fixed tier bypasses the automatic team-level estimate while retaining the game's tier unlock checks. Locked tiers display a reason rather than silently selecting another tier. Auto raid selection skips class restrictions the current team cannot satisfy.
 
-It enters the raid, targets enemies and bosses, optionally activates ready abilities and collects eligible chests, votes for stage cards, readies subsequent stages and returns to the world after results. Each return starts another eligible raid. `PreferredCard` defaults to `"Auto"`. Every offered card is ranked using equipped champion classes and base-kit mechanics, remaining enemy threats, elemental matchups, current champion health, previously selected cards and proximity to the boss. A card ID in `PreferredCard` only breaks equal-score ties; it no longer forces that card. This is a contextual heuristic, not a guarantee of mathematically optimal play. Trait-specific kit changes are not included in the team profile. The latest decision and reason are available at `getgenv().NightfallRunner.cardDecision`. `AutoAbilities`, `CollectRaidChests` and `UseChestKeys` control their corresponding actions. Disabling key use still permits free chests and disables key purchases.
+Auto raid selection examines the offered raids in their game-provided order and picks the first one the equipped team is eligible to enter. It checks raid access, quest and boss unlocks, and team restrictions. Auto tier selection starts at the highest unlocked tier and works downward until the native enemy level is no higher than the weakest equipped champion. For the current level curve, a weakest champion at level 39 can select tier 4 (level 35 enemies), while tier 5 (level 40) is above that estimate.
+
+It enters the raid, targets enemies and bosses, optionally activates ready abilities and collects eligible chests, votes for stage cards and readies subsequent stages. `AutoRetry = true` requests the native result-screen retry after a win, preserving the same raid and tier instead of making another world/lobby round trip. With Auto tier, a defeat returns to the world to apply the lower-tier ceiling. A fixed tier retries that same tier after defeats. `AutoRetry = false` always returns to the world and re-evaluates raid/tier selection. If retry is refused, a confirmation remains pending, or no new run starts within 30 seconds, the runner falls back to the world route. A new in-place run resets its inventory baseline, chest claims and stage-vote state; session totals and webhook deduplication remain intact. `PreferredCard` defaults to `"Auto"`. Every offered card is ranked using equipped champion classes and base-kit mechanics, remaining enemy threats, elemental matchups, current champion health, previously selected cards and proximity to the boss. A card ID in `PreferredCard` only breaks equal-score ties; it no longer forces that card. This is a contextual heuristic, not a guarantee of mathematically optimal play. Trait-specific kit changes are not included in the team profile. The latest decision and reason are available at `getgenv().NightfallRunner.cardDecision`. `AutoAbilities`, `CollectRaidChests` and `UseChestKeys` control their corresponding actions. Disabling key use still permits free chests and disables key purchases.
 
 Raid entry is free in the verified game version. Challenge keys open reward chests. The runner uses free chests and owned keys. It also checks for affordable game-currency merchant offers for challenge keys, respecting stock limits. The verified merchant catalog currently has no such offer. Robux product purchases require separate user interaction.
 
@@ -39,12 +44,18 @@ Set `getgenv().Config.Enabled = false` or run `getgenv().NightfallRunner.stop()`
 
 Raid entry and return use different Roblox places. The runner queues its loader for each teleport and checkpoints counters, totals and pending reports in the executor's local file storage. A session token prevents an older queued copy from restarting after a manual stop or re-execution. New manual executions start a fresh session.
 
+`BoostFPS = true` disables cosmetic particle/trail/beam effects and post-processing, turns off shadows and selects performance mesh detail. Existing and newly spawned effects are handled. It preserves parts, meshes, collisions, characters, chests, target instances and scripts. Stopping restores changed visual properties. Showing the game still uses the configured lower graphics.
+
+`FPSCap` defaults to 30 for unattended running. Set another positive integer up to 1000, or use 0 to leave the current cap untouched. A positive limit requires executor `setfpscap` support. The original cap is retained through raid teleports and restored on stop when `getfpscap` is available; otherwise stopping removes the custom limit. Unsupported FPS controls are reported without stopping raid automation.
+
 ## Runtime
 
 Requires an executor with `getgenv`, `loadstring`, game HTTP loading, `queue_on_teleport`, executor file support and the native game module environment. Webhooks require `request`, `http_request` or `syn.request`. Rendering and anti-AFK capabilities depend on the executor. The webhook URL is passed through the executor's private teleport queue. No webhook URL is embedded in the repository.
 
 ## Development
 
-Run `./build.ps1` to rebuild the self-contained `NightfallRaid.luau`. Run `luau tests/session.luau` for reward accounting, tier selection and restored-run deduplication. Run `luau tests/delivery.luau` for webhook queue persistence and embed checks.
+Run `./build.ps1` to rebuild the self-contained `NightfallRaid.luau`. Run `luau tests/session.luau` for reward accounting, tier selection and restored-run deduplication. Run `luau tests/delivery.luau` for webhook queue persistence and embed checks. `tests/cycle.luau` verifies retry/fallback decisions and in-place reward baselines; `tests/performance.luau` checks reversible graphics changes, preserved geometry and frame-cap behavior.
 
 Live validation on November 27, 2026 confirmed raid combat, stage voting, a completed raid with recorded rewards, automatic return to the overworld and entry into a subsequent tier 4 raid. Session totals survived both teleports. Discord delivery needs a configured webhook; no live Discord endpoint was supplied during validation.
+
+The v0.7.0 retry and performance changes were verified with local tests and Luau compilation. Live retry/confirmation behavior and FPS improvements were not measured because Roblox MCP was unavailable for this update.
