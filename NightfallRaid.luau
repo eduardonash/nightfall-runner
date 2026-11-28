@@ -3,6 +3,19 @@ local embedded = {}
 embedded.Session = function()
 local Session = {}
 
+function Session.inventoryGains(baseline, balances)
+    local gained = {}
+    -- A missing snapshot means unknown, not an empty inventory.
+    if type(baseline) ~= "table" or type(balances) ~= "table" then return gained end
+    for id, balance in pairs(balances) do
+        local before = baseline[id] or 0
+        if type(balance) == "number" and type(before) == "number" and balance > before then
+            gained[id] = balance - before
+        end
+    end
+    return gained
+end
+
 function Session.duration(seconds)
     seconds = math.max(0, math.floor(seconds))
     return string.format("%02d:%02d:%02d", seconds // 3600, seconds // 60 % 60, seconds % 60)
@@ -58,7 +71,7 @@ end
 embedded.Overlay = function()
 local Overlay = {}
 
-function Overlay.new(player)
+function Overlay.new(player, toggle)
     local gui = Instance.new("ScreenGui")
     gui.Name = "NightfallRaidOverlay"
     gui.IgnoreGuiInset = true
@@ -66,6 +79,7 @@ function Overlay.new(player)
     gui.DisplayOrder = 1000000
     gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     local background = Instance.new("Frame")
+    background.Name = "BlackScreen"
     background.Size = UDim2.fromScale(1, 1)
     background.BackgroundColor3 = Color3.new(0, 0, 0)
     background.BorderSizePixel = 0
@@ -73,13 +87,18 @@ function Overlay.new(player)
     local body = Instance.new("Frame")
     body.AnchorPoint = Vector2.new(0.5, 0.5)
     body.Position = UDim2.fromScale(0.5, 0.5)
-    body.Size = UDim2.new(0.85, 0, 0, 320)
+    body.Size = UDim2.new(0.88, 0, 0.84, 0)
     body.BackgroundTransparency = 1
     body.Parent = background
-    local function label(text, y, height, size)
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 10)
+    layout.VerticalAlignment = Enum.VerticalAlignment.Center
+    layout.Parent = body
+    local function label(name, text, height, size)
         local item = Instance.new("TextLabel")
+        item.Name = name
         item.Size = UDim2.new(1, 0, 0, height)
-        item.Position = UDim2.fromOffset(0, y)
+        item.LayoutOrder = #body:GetChildren()
         item.BackgroundTransparency = 1
         item.TextColor3 = Color3.fromRGB(225, 229, 237)
         item.Font = Enum.Font.GothamMedium
@@ -89,20 +108,50 @@ function Overlay.new(player)
         item.Parent = body
         return item
     end
-    label("Nightfall · Raid Runner", 0, 32, 22)
-    local status = label("Initializing", 44, 52, 16)
-    local counts = label("Raids completed 0", 108, 28, 18)
-    local rewards = label("Rewards gained\nNone yet", 148, 120, 15)
-    local runtime = label("Session 00:00:00", 282, 26, 14)
+    label("Title", "Nightfall · Raid Runner", 28, 22)
+    local raid = label("Raid", "Waiting for raid", 24, 17)
+    local status = label("Status", "Initializing", 42, 16)
+    local detail = label("Progress", "Loading player data", 40, 14)
+    local recent = label("RecentAction", "", 36, 13)
+    local counts = label("Completed", "Raids completed 0", 24, 18)
+    local rewards = label("Rewards", "Raid rewards gained this session\nNone yet", 100, 15)
+    local runtime = label("Runtime", "Session 00:00:00", 22, 14)
+    local button = Instance.new("TextButton")
+    button.Name = "ToggleGameView"
+    button.AnchorPoint = Vector2.new(1, 0)
+    button.Position = UDim2.new(1, -18, 0, 54)
+    button.Size = UDim2.fromOffset(220, 38)
+    button.BackgroundColor3 = Color3.fromRGB(28, 31, 38)
+    button.TextColor3 = Color3.fromRGB(245, 245, 245)
+    button.Font = Enum.Font.GothamMedium
+    button.TextSize = 13
+    button.Text = "Show game · enable 3D"
+    button.Parent = gui
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 8)
+    corner.Parent = button
+    local border = Instance.new("UIStroke")
+    border.Color = Color3.fromRGB(80, 86, 99)
+    border.Parent = button
+    local connection = button.Activated:Connect(toggle)
     gui.Parent = player:WaitForChild("PlayerGui")
     return {
+        setView = function(_, blackScreen, gameVisible)
+            background.Visible = blackScreen
+            button.Text = gameVisible and "Hide game · save GPU" or "Show game · enable 3D"
+        end,
         update = function(_, state, session, rewardText, elapsed)
-            status.Text = state.status .. (state.webhookStatus ~= "" and "\n" .. state.webhookStatus or "")
+            raid.Text = state.raidName or "Choosing an eligible raid"
+            status.Text = state.status
+            detail.Text = state.detail or ""
+            local age = state.lastActionAt and math.floor(os.clock() - state.lastActionAt) or 0
+            recent.Text = (state.lastAction and string.format("Last: %s · %ds ago", state.lastAction, age) or "")
+                .. (state.webhookStatus ~= "" and "\n" .. state.webhookStatus or "")
             counts.Text = "Raids completed " .. session.completed
-            rewards.Text = "Rewards gained\n" .. rewardText
+            rewards.Text = "Raid rewards gained this session\n" .. rewardText
             runtime.Text = "Session " .. elapsed
         end,
-        destroy = function() gui:Destroy() end,
+        destroy = function() connection:Disconnect(); gui:Destroy() end,
     }
 end
 
@@ -204,7 +253,10 @@ for key, fallback in pairs(defaults) do
     config[key] = value
 end
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
-local state = { stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {}, baseline = {} }
+local state = { stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local function note(message)
+    state.lastAction, state.lastActionAt = message, os.clock()
+end
 environment.NightfallRunner = state
 local connections = {}
 local renderDisabled, overlay = false, nil
@@ -227,7 +279,8 @@ local Players = game:GetService("Players")
 local player = Players.LocalPlayer
 local Http = game:GetService("HttpService")
 local F = require(R.Packages.Fusion)
-local Data = require(R.Client.services.ClientDataService).Fusion
+local DataService = require(R.Client.services.ClientDataService)
+local Data = DataService.Fusion
 local Globals = require(R.Client.services.ClientUIService.UIGlobals)
 local Lobby = require(R.Client.services.ClientLobbyService)
 local Offers = require(R.Client.services.ClientRaidOfferService)
@@ -271,13 +324,20 @@ end
 local session = Session.new(os.clock() - (saved and saved.elapsed or 0) - (saved and math.max(0,os.time()-saved.savedAt) or 0))
 state.token = saved and saved.token or Http:GenerateGUID(false)
 if saved then
-    session.completed, session.rewards, session.seen = saved.completed or 0, saved.rewards or {}, saved.seen or {}
+    session.completed, session.seen = saved.completed or 0, saved.seen or {}
+    if saved.accountingVersion == 2 then
+        session.rewards = saved.rewards or {}
+        state.baseline = saved.baseline
+    else
+        note("Reward tracking corrected; old unverified totals cleared")
+    end
     state.raidName, state.tier, state.tierCeiling, state.winStreak = saved.raidName, saved.tier, saved.tierCeiling, saved.winStreak
 end
 state.session = session
 checkpoint = function(active)
     local payload = {
         active=active, token=state.token, savedAt=os.time(), elapsed=os.clock()-session.startedAt,
+        accountingVersion=2, baseline=state.baseline, visuals=state.visuals,
         completed=session.completed, rewards=session.rewards, seen=session.seen,
         raidName=state.raidName, tier=state.tier, tierCeiling=state.tierCeiling, winStreak=state.winStreak,
         delivery=delivery and delivery:checkpoint() or nil,
@@ -315,16 +375,30 @@ local function describe(rewards, limit)
     return result
 end
 delivery = embedded.Delivery().new(state, config.WebhookURL, request or http_request or (syn and syn.request), Http, describe, Session.duration)
-if saved and saved.delivery then delivery:restore(saved.delivery) end
-if config.BlackScreenOverlay then overlay = embedded.Overlay().new(player) end
-if config.Disable3DRendering then
-    local ok = pcall(RunService.Set3dRenderingEnabled, RunService, false)
-    renderDisabled = ok
-    if not ok then state.status = "3D rendering toggle unavailable; continuing" end
+if saved and saved.accountingVersion == 2 and saved.delivery then delivery:restore(saved.delivery) end
+local function applyView(disableRendering, blackScreen)
+    local ok = pcall(RunService.Set3dRenderingEnabled, RunService, not disableRendering)
+    if ok then renderDisabled = disableRendering end
+    state.gameVisible = not renderDisabled and not blackScreen
+    state.visuals = { disableRendering=renderDisabled, blackScreen=blackScreen }
+    overlay:setView(blackScreen, state.gameVisible)
+    if not ok then note("Executor could not change 3D rendering") end
+    checkpoint(true)
+    return ok
 end
+function state.setGameVisible(visible)
+    if state.stopped then return false end
+    local ok = applyView(not visible, not visible)
+    if ok then note(visible and "Game view restored; raids continue" or "Black screen and GPU saving enabled") end
+    return ok
+end
+overlay = embedded.Overlay().new(player, function() state.setGameVisible(not state.gameVisible) end)
+local visuals = saved and saved.visuals
+applyView(visuals and visuals.disableRendering == true or not visuals and config.Disable3DRendering,
+    visuals and visuals.blackScreen == true or not visuals and config.BlackScreenOverlay)
 local function connect(signal, callback) table.insert(connections, signal:Connect(callback)) end
 connect(player.OnTeleport,function(teleportState)
-    if teleportState==Enum.TeleportState.Started then checkpoint(true) end
+    if teleportState==Enum.TeleportState.Started then note("Teleport started; saving session"); checkpoint(true) end
 end)
 connect(player.Idled, function()
     if state.stopped then return end
@@ -353,6 +427,7 @@ local function perform(key, label, callback)
     local failure = state.failures[key]
     if state.busy or now < state.nextAction or failure and now < failure.retryAt then return end
     state.busy, state.actionAt, state.status = true, now, label
+    note(label)
     task.spawn(function()
         local ok, success, reason = pcall(function()
             if state.stopped then return false, "Cancelled" end
@@ -370,6 +445,7 @@ local function perform(key, label, callback)
             state.failures[key] = { attempts = attempts % 3, retryAt = os.clock() + delay }
             state.nextAction = os.clock() + math.min(delay, 5)
             state.status = label .. " · " .. text(ok and reason or success)
+            note(string.format("%s; retry in %ds", state.status, delay))
         end
     end)
 end
@@ -466,10 +542,11 @@ local function fight(root)
     local playerEntity
     for id, owner in world:query(C.Player) do if owner == player then playerEntity = id; break end end
     if not playerEntity then state.status = "Waiting for player replication"; return end
-    local best, distance, boss = nil, math.huge, false
+    local best, distance, boss, enemyPacks = nil, math.huge, false, 0
     for pack, summary in pairs(Packs.activeSummaries()) do
         local member = summary.members[1]
         if member and summary.centroid and world:get(pack, C.PackWorld) == nil and not world:has(member, C.OtherWorld) and world:has(member, C.Targetable) and not world:has(member, C.Sealed) and Teams.areEntitiesHostile(playerEntity, member) then
+            enemyPacks += 1
             local delta = (summary.centroid - root.Position).Magnitude
             local character = world:get(member, C.Character)
             local isBoss = character and Characters.isBoss(character) or false
@@ -478,6 +555,7 @@ local function fight(root)
             end
         end
     end
+    state.detail = state.detail .. string.format(" · Enemy groups %d", enemyPacks)
     if not best then state.status = "Waiting for the next enemy wave"; return end
     state.status = boss and "Clearing raid boss" or "Clearing raid enemies"
     if distance > 12 then
@@ -489,34 +567,43 @@ local function fight(root)
     local engaged = Focus.resolve()
     if distance <= attackRange and not (engaged and engaged.packSet[best.pack]) and os.clock() >= (state.nextOrder or 0) then
         local serverPack = Replicator:get_server_entity(best.pack)
-        if serverPack then Network.EngagePack:FireServer(serverPack); state.nextOrder = os.clock() + 2 end
+        if serverPack then
+            Network.EngagePack:FireServer(serverPack)
+            state.nextOrder = os.clock() + 2
+            note(boss and "Attacking the boss" or "Engaging an enemy group")
+        end
     end
+    local used = 0
     for slot, uid in ipairs(F.peek(Roster.ActiveRoster) or {}) do
-        if Abilities.IsReady(uid) then Abilities.ActivateBySlotIndex(slot) end
+        if Abilities.IsReady(uid) then Abilities.ActivateBySlotIndex(slot); used += 1 end
     end
+    if used > 0 then note(string.format("Activated %d champion abilities", used)) end
 end
 
 local function completeRun(now)
     local snapshot = state.result
     if not snapshot or snapshot.status == "ongoing" then return false end
-    if now - state.finishedAt < 6 then state.status = "Settling raid rewards"; return true end
+    if now - state.finishedAt < 6 then
+        state.status = "Settling raid rewards"
+        state.detail = string.format("Result: %s · confirming drops in %ds", snapshot.status, math.ceil(6 - (now - state.finishedAt)))
+        return true
+    end
     if not state.settled[snapshot.runId] then
-        local observed = {}
-        for id, balance in pairs(read("Items") or {}) do
-            local gained = balance - (state.baseline[id] or 0)
-            if gained > 0 then observed[id] = gained end
-        end
+        local observed = Session.inventoryGains(state.baseline, read("Items"))
         local event = session:record(snapshot, now, workspace:GetServerTimeNow(), observed)
         if event then
             local name = state.raidName or "Raid"
             delivery:enqueue(event, name)
+            note("Raid completed; session rewards updated")
             state.winStreak = (state.winStreak or 0) + 1
             if state.winStreak >= 3 then state.tierCeiling = nil end
         else
             state.winStreak = 0
             if state.tier and state.tier > 1 then state.tierCeiling = state.tier - 1 end
+            note("Raid ended: " .. snapshot.status)
         end
         state.settled[snapshot.runId] = true
+        checkpoint(true)
     end
     if now >= (state.nextReturn or 0) then
         state.status = "Returning to the world to restart"
@@ -528,16 +615,38 @@ end
 
 local function step(now)
     local mode = F.peek(Globals.GamemodeId)
+    if F.peek(DataService.Status) ~= "ready" or type(read("Items")) ~= "table" then
+        state.status = "Waiting for player data"
+        state.detail = "Loading inventory before tracking rewards or entering raids"
+        return
+    end
     if mode ~= state.mode then
         state.mode = mode
         if mode == "raid" then
-            state.baseline = table.clone(read("Items") or {})
+            -- Keep the pre-departure snapshot across the raid teleport.
+            if not state.baseline then state.baseline = table.clone(read("Items")) end
             state.chests = {}
             state.result, state.resultRun, state.finishedAt = nil, nil, nil
             state.nextReturn = nil
             local base,tier=Raid.parseActivityId(F.peek(Globals.ActivityId) or "")
             if base then state.raidName=Raid.getTitle(base.id,tier); state.tier=tier end
+            note("Raid loaded; inventory baseline ready")
+        elseif mode == "overworld" then
+            state.baseline = nil
         end
+    end
+    if mode == "raid" then
+        local arena = Globals.StageCurrentArena and F.peek(Globals.StageCurrentArena)
+        local maximum = Globals.StageMaxArena and F.peek(Globals.StageMaxArena)
+        local _, _, round = Raid.parseActivityId(F.peek(Globals.ActivityId) or "")
+        state.detail = string.format("Tier %s · Arena %s/%s", tostring(state.tier or "?"), tostring(arena or "?"), tostring(maximum or "?"))
+        if round then state.detail ..= " · Round " .. tostring(round) end
+        local result = state.result
+        if result and result.startedAtServerTime then
+            state.detail ..= " · Run " .. Session.duration(workspace:GetServerTimeNow() - result.startedAtServerTime)
+        end
+    else
+        state.detail = "Checking offered raids, team levels and entry requirements"
     end
     if F.peek(Transition.Active) then state.status = "Waiting for raid transition"; return end
     if state.busy then
@@ -556,14 +665,20 @@ local function step(now)
         if raw and raw ~= "" then
             local decoded, intermission = pcall(Http.JSONDecode, Http, raw)
             if decoded and intermission then
-                state.status = "Voting between raid stages"
+                state.status = intermission.chosen and "Starting the next raid stage" or "Voting between raid stages"
+                state.detail ..= " · Card: " .. tostring(intermission.chosen or "choosing"):gsub("_", " ")
                 if not intermission.chosen and state.cardVote ~= intermission.startedAt then
                     local chosen = intermission.cards[1]
                     if table.find(intermission.cards, "second_wind") then chosen = "second_wind" end
-                    if chosen then Network.Raid_VoteCard:FireServer(chosen); state.cardVote = intermission.startedAt end
+                    if chosen then
+                        Network.Raid_VoteCard:FireServer(chosen)
+                        state.cardVote = intermission.startedAt
+                        note("Voted for " .. chosen:gsub("_", " "))
+                    end
                 elseif intermission.chosen and now >= (state.nextReady or 0) then
                     Network.Raid_ReadyNextStage:FireServer()
                     state.nextReady = now + 2
+                    note("Readied the next stage")
                 end
                 return
             end
@@ -594,6 +709,9 @@ local function step(now)
     if ready.why_not and ready.why_not ~= "" then state.status = text(ready.why_not); return end
     if now >= (state.departureAt or 0) then
         state.status = "Entering " .. state.raidName
+        state.baseline = table.clone(read("Items"))
+        checkpoint(true)
+        note(state.status)
         local sent = Transition.Depart({
             kind = "start",
             destination = { gamemodeId = "raid", activityId = Destination.activityOf("raid", lobby.gamemodeData), userIds = lobby.memberUserIds },
@@ -604,7 +722,7 @@ local function step(now)
 end
 
 function state.snapshot()
-    return { status = state.status, raidsCompleted = session.completed, rewards = table.clone(session.rewards), runtimeSeconds = os.clock() - session.startedAt, webhook = state.webhookStatus, stopped = state.stopped }
+    return { status = state.status, detail = state.detail, lastAction = state.lastAction, gameVisible = state.gameVisible, raidsCompleted = session.completed, rewards = table.clone(session.rewards), runtimeSeconds = os.clock() - session.startedAt, webhook = state.webhookStatus, stopped = state.stopped }
 end
 task.spawn(function()
     local failures, nextOverlay, nextCheckpoint = 0, 0, 0

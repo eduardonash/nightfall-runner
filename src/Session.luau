@@ -1,5 +1,18 @@
 local Session = {}
 
+function Session.inventoryGains(baseline, balances)
+    local gained = {}
+    -- A missing snapshot means unknown, not an empty inventory.
+    if type(baseline) ~= "table" or type(balances) ~= "table" then return gained end
+    for id, balance in pairs(balances) do
+        local before = baseline[id] or 0
+        if type(balance) == "number" and type(before) == "number" and balance > before then
+            gained[id] = balance - before
+        end
+    end
+    return gained
+end
+
 function Session.duration(seconds)
     seconds = math.max(0, math.floor(seconds))
     return string.format("%02d:%02d:%02d", seconds // 3600, seconds // 60 % 60, seconds % 60)
