@@ -22,6 +22,7 @@ getgenv().Config = {
     WebhookURL = "",                -- Optional Discord webhook.
 }
 
+getgenv().Config.RaidTier = tonumber(getgenv().Config.RaidTier) or getgenv().Config.RaidTier
 loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/main/NightfallRaid.luau"))()
 ```
 
