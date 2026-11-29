@@ -97,6 +97,10 @@ local function amount(value)
 end
 
 function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
+    local destroyed=false
+    local function set(object,property,value)
+        if object[property]~=value then object[property]=value end
+    end
     local gui = Instance.new("ScreenGui")
     gui.Name = "NightfallRaidOverlay"
     gui.IgnoreGuiInset = true
@@ -254,41 +258,48 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
     gui.Parent = player:WaitForChild("PlayerGui")
 
     return {
-        setView = function(_, blackScreen, gameVisible)
-            background.Visible = blackScreen
-            button.Text = gameVisible and "Hide game · save GPU" or "Show game · enable 3D"
+        isVisible = function()
+            return not destroyed and gui.Parent~=nil and gui.Enabled and background.Visible
         end,
-        update = function(_, state, session, _rewardText, elapsed)
-            raid.Text = state.raidName or "Choosing raid"
-            status.Text = "ϟ  " .. state.status
+        setView = function(_, blackScreen, gameVisible,renderDisabled,canDisableRendering)
+            background.Visible = blackScreen
+            button.Text = gameVisible and (canDisableRendering==false and "Hide game" or "Hide game · save GPU") or (renderDisabled and "Show game · enable 3D" or "Show game")
+        end,
+        update = function(self, state, session, elapsed)
+            if not self:isVisible() then return end
+            set(raid,"Text",state.raidName or "Choosing raid")
+            set(status,"Text","ϟ  " .. state.status)
             local lower = state.status:lower()
-            status.TextColor3 = lower:match("error") and colors.red or lower:match("waiting") and colors.orange or colors.green
+            set(status,"TextColor3",lower:match("error") and colors.red or lower:match("waiting") and colors.orange or colors.green)
             local current = state.progress or {}
-            progress.Text = string.format("Stage %d/%d", current.stageIndex or 0, current.stagesTotal or 0)
+            local progressText=string.format("Stage %d/%d", current.stageIndex or 0, current.stagesTotal or 0)
             if current.arena then
-                progress.Text ..= string.format("  ·  Arena %s/%s", tostring(current.arena), tostring(current.maximum or "?"))
+                progressText ..= string.format("  ·  Arena %s/%s", tostring(current.arena), tostring(current.maximum or "?"))
             end
-            progress.Text ..= "  ·  Enemies left: " .. tostring(current.enemies or 0)
-            completed.Text = "✓  Raids completed " .. amount(session.completed)
-            runtime.Text = "Session " .. elapsed
+            progressText ..= "  ·  Enemies left: " .. tostring(current.enemies or 0)
+            set(progress,"Text",progressText)
+            set(completed,"Text","✓  Raids completed " .. amount(session.completed))
+            set(runtime,"Text","Session " .. elapsed)
             local keys = {}
             for key in pairs(session.rewards) do if not primary[key] then table.insert(keys, key) end end
             table.sort(keys)
             for index, key in ipairs(keys) do
                 if not rewardRows[key] then addReward(key, index + 3) end
-                rewardRows[key].row.LayoutOrder = index + 3
+                set(rewardRows[key].row,"LayoutOrder",index+3)
             end
             local rates = ratesFor(session.rewards, os.clock() - session.startedAt)
             for key, widgets in pairs(rewardRows) do
-                widgets.value.Text = amount(session.rewards[key] or 0)
-                widgets.rate.Text = "~ " .. amount(rates[key] or 0) .. "/h"
+                set(widgets.value,"Text",amount(session.rewards[key] or 0))
+                set(widgets.rate,"Text","~ " .. amount(rates[key] or 0) .. "/h")
             end
             local webhook = state.webhookStatus:lower()
             local problem = webhook:match("failed") or webhook:match("invalid") or webhook:match("unavailable") or webhook:match("unconfirmed") or webhook:match("full") or webhook:match("retry")
-            warning.Visible = problem ~= nil or state.performanceNote~=nil
-            warning.Text = problem and state.webhookStatus or state.performanceNote or ""
+            set(warning,"Visible",problem ~= nil or state.performanceNote~=nil)
+            set(warning,"Text",problem and state.webhookStatus or state.performanceNote or "")
         end,
         destroy = function()
+            if destroyed then return end
+            destroyed=true
             connection:Disconnect()
             if resizeConnection then resizeConnection:Disconnect() end
             gui:Destroy()
@@ -568,6 +579,58 @@ local Performance={}
 
 function Performance.new(config,services,api,saved)
     local self={stopped=false,changes=setmetatable({},{__mode="k"}),connections={}}
+    local safe=api.safeMode==true
+    local clock=api.clock or os.clock
+    local batchSize=safe and 16 or 48
+    local capacity=safe and 256 or 512
+    local pending,pendingSet={},{}
+    local head,tail,count=1,1,0
+    local roots=config.BoostFPS and {services.world,services.lighting} or {}
+    local rootIndex,stack=1,{}
+    local effects={ParticleEmitter=true,Trail=true,Beam=true,Smoke=true,Fire=true,Sparkles=true}
+    local function relevant(object)
+        return effects[object.ClassName] or object:IsA("PostEffect") or object:IsA("Light") or not safe and object:IsA("BasePart")
+    end
+    local function enqueue(object)
+        if self.stopped or count>=capacity or pendingSet[object] or not relevant(object) then return end
+        pending[tail]=object
+        pendingSet[object]=true
+        tail=tail%capacity+1
+        count+=1
+    end
+    local function pop()
+        if count==0 then return nil end
+        local object=pending[head]
+        pending[head]=nil
+        pendingSet[object]=nil
+        head=head%capacity+1
+        count-=1
+        return object
+    end
+    local function children(object)
+        local ok,list=pcall(object.GetChildren,object)
+        if ok and #list>0 then table.insert(stack,{items=list,index=1,count=#list}) end
+    end
+    local function nextExisting()
+        while true do
+            local cursor=stack[#stack]
+            if not cursor then
+                local root=roots[rootIndex]
+                if not root then return nil end
+                roots[rootIndex]=false
+                rootIndex+=1
+                children(root)
+            elseif cursor.index>cursor.count then
+                table.remove(stack)
+            else
+                local object=cursor.items[cursor.index]
+                cursor.items[cursor.index]=nil
+                cursor.index+=1
+                if object.Parent then children(object) end
+                return object
+            end
+        end
+    end
     local function change(object,property,value)
         local ok,original=pcall(function()return object[property]end)
         if not ok or original==value then return end
@@ -579,13 +642,15 @@ function Performance.new(config,services,api,saved)
         end
     end
     function self:apply(object)
-        if self.stopped or not config.BoostFPS then return end
-        if object:IsA("BasePart") then change(object,"CastShadow",false) end
-        if object:IsA("MeshPart") then change(object,"RenderFidelity",api.meshPerformance) end
+        if self.stopped or not config.BoostFPS or not object.Parent then return end
+        if not safe and object:IsA("BasePart") then change(object,"CastShadow",false) end
+        if not safe and object:IsA("MeshPart") then change(object,"RenderFidelity",api.meshPerformance) end
         if object:IsA("ParticleEmitter") then
             change(object,"Enabled",false)
-            change(object,"Transparency",api.hiddenParticles)
-            pcall(function()object:Clear()end)
+            if not safe then
+                change(object,"Transparency",api.hiddenParticles)
+                pcall(function()object:Clear()end)
+            end
         elseif object:IsA("Trail") or object:IsA("Beam") or object:IsA("Smoke") or object:IsA("Fire") or object:IsA("Sparkles") or object:IsA("PostEffect") then
             change(object,"Enabled",false)
         elseif object:IsA("Light") then change(object,"Shadows",false) end
@@ -593,18 +658,31 @@ function Performance.new(config,services,api,saved)
     if config.BoostFPS then
         change(services.lighting,"GlobalShadows",false)
         for _,root in ipairs({services.world,services.lighting})do
-            table.insert(self.connections,root.DescendantAdded:Connect(function(object)
-                api.defer(function()self:apply(object)end)
-            end))
-            for _,object in ipairs(root:QueryDescendants("BasePart, ParticleEmitter, Trail, Beam, Smoke, Fire, Sparkles, Light, PostEffect"))do self:apply(object)end
+            table.insert(self.connections,root.DescendantAdded:Connect(enqueue))
         end
     end
+    function self:step()
+        if self.stopped then return 0 end
+        local processed=0
+        local deadline=clock()+(safe and 0.001 or 0.002)
+        local preferPending=true
+        while processed<batchSize and clock()<deadline do
+            local object
+            if preferPending then object=pop() or nextExisting() else object=nextExisting() or pop() end
+            if not object then break end
+            preferPending=not preferPending
+            self:apply(object)
+            processed+=1
+        end
+        return processed
+    end
+    function self:pendingCount()return count end
     if saved and type(saved.originalFPS)=="number" then self.originalFPS=saved.originalFPS end
-    if self.originalFPS==nil and type(api.getFPS)=="function" then
+    if not safe and self.originalFPS==nil and type(api.getFPS)=="function" then
         local ok,value=pcall(api.getFPS)
         if ok and type(value)=="number" and value>=0 and value<math.huge then self.originalFPS=value end
     end
-    if config.FPSCap>0 then
+    if not safe and config.FPSCap>0 then
         if type(api.setFPS)=="function" and pcall(api.setFPS,config.FPSCap) then
             self.appliedFPS=config.FPSCap
         else self.warning="Executor FPS cap unavailable" end
@@ -614,13 +692,19 @@ function Performance.new(config,services,api,saved)
         if self.stopped then return end
         self.stopped=true
         for _,connection in ipairs(self.connections)do connection:Disconnect()end
+        table.clear(pending);table.clear(pendingSet);table.clear(stack);table.clear(roots)
+        count=0
+        local restored=0
         for object,properties in pairs(self.changes)do
             for property,values in pairs(properties)do
                 pcall(function()
                     if property=="Transparency" or object[property]==values.applied then object[property]=values.original end
                 end)
             end
+            restored+=1
+            if restored%32==0 and api.pause then api.pause() end
         end
+        table.clear(self.changes)
         if self.appliedFPS and type(api.setFPS)=="function" then
             local ok,current=false,nil
             if type(api.getFPS)=="function" then ok,current=pcall(api.getFPS)end
@@ -736,7 +820,7 @@ local supplied = environment.Config or {}
 assert(type(supplied) == "table", "Config must be a table")
 local defaults = {
     Enabled = true, TargetRaid = "Auto", RaidTier = "Auto",
-    AutoRetry = true, BoostFPS = true, FPSCap = 30,
+    AutoRetry = true, BoostFPS = true, FPSCap = 30, MobileSafeMode = true,
     AutoAbilities = true,
     AbilitiesOnGuardBreak = false,
     CollectRaidChests = true, UseChestKeys = true, PreferredCard = "Auto",
@@ -760,7 +844,8 @@ for key, fallback in pairs(defaults) do
     config[key] = value
 end
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
-local state = { version="0.7.3", stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local mobileSafe=config.MobileSafeMode and game:GetService("UserInputService").TouchEnabled
+local state = { version="0.8.0", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -778,7 +863,7 @@ function state.stop(reason)
     if state.retryThread then pcall(task.cancel,state.retryThread) end
     if state.returnThread then pcall(task.cancel,state.returnThread) end
     if performance then performance:destroy() end
-    if overlay then overlay:destroy() end
+    if overlay then pcall(overlay.destroy,overlay) end
     if renderDisabled then pcall(RunService.Set3dRenderingEnabled, RunService, true) end
 end
 if not config.Enabled then state.stop("Disabled in Config"); return state end
@@ -927,26 +1012,45 @@ delivery = embedded.Delivery().new(state, config.WebhookURL, request or http_req
 if saved and saved.accountingVersion == 2 and saved.delivery then delivery:restore(saved.delivery) end
 performance=embedded.Performance().new(config,{world=workspace,lighting=game:GetService("Lighting")},{
     setFPS=setfpscap or environment.set_fps_cap,getFPS=getfpscap or environment.get_fps_cap,
-    meshPerformance=Enum.RenderFidelity.Performance,hiddenParticles=NumberSequence.new(1),defer=task.defer,
+    meshPerformance=Enum.RenderFidelity.Performance,hiddenParticles=NumberSequence.new(1),safeMode=mobileSafe,pause=task.wait,
 },saved and saved.performance)
 state.performanceNote=performance.warning
+local function discardOverlay(reason)
+    state.overlayError=tostring(reason)
+    if overlay then pcall(overlay.destroy,overlay);overlay=nil end
+    if renderDisabled and pcall(RunService.Set3dRenderingEnabled,RunService,true) then renderDisabled=false end
+    state.gameVisible=not renderDisabled
+    state.visuals={disableRendering=renderDisabled,blackScreen=false}
+    note("Overlay disabled after an error; raids continue")
+end
 local function applyView(disableRendering, blackScreen)
-    local ok = pcall(RunService.Set3dRenderingEnabled, RunService, not disableRendering)
-    if ok then renderDisabled = disableRendering end
+    if not overlay then disableRendering=false;blackScreen=false end
+    disableRendering=disableRendering and not mobileSafe
+    local ok=true
+    local renderingFailed=false
+    if disableRendering~=renderDisabled then
+        ok=pcall(RunService.Set3dRenderingEnabled,RunService,not disableRendering)
+        renderingFailed=not ok
+        if ok then renderDisabled=disableRendering end
+    end
     state.gameVisible = not renderDisabled and not blackScreen
     state.visuals = { disableRendering=renderDisabled, blackScreen=blackScreen }
-    overlay:setView(blackScreen, state.gameVisible)
-    if not ok then note("Executor could not change 3D rendering") end
+    if overlay then
+        local viewOK,reason=pcall(overlay.setView,overlay,blackScreen,state.gameVisible,renderDisabled,not mobileSafe)
+        if not viewOK then discardOverlay(reason);ok=false end
+    end
+    if renderingFailed then note("Executor could not change 3D rendering") end
     checkpoint(true)
     return ok
 end
 function state.setGameVisible(visible)
     if state.stopped then return false end
     local ok = applyView(not visible, not visible)
-    if ok then note(visible and "Game view restored; raids continue" or "Black screen and GPU saving enabled") end
+    if ok then note(visible and "Game view restored; raids continue" or mobileSafe and "Black screen enabled; mobile safe mode" or "Black screen and GPU saving enabled") end
     return ok
 end
-overlay = embedded.Overlay().new(player, function() state.setGameVisible(not state.gameVisible) end, config, resourceInfo, Session.rates)
+local overlayOK,createdOverlay=pcall(embedded.Overlay().new,player,function()state.setGameVisible(not state.gameVisible)end,config,resourceInfo,Session.rates)
+if overlayOK then overlay=createdOverlay else state.overlayError=tostring(createdOverlay);note("Overlay unavailable; raids continue") end
 local visuals = saved and saved.visuals
 applyView(visuals and visuals.disableRendering == true or not visuals and config.Disable3DRendering,
     visuals and visuals.blackScreen == true or not visuals and config.BlackScreenOverlay)
@@ -1393,13 +1497,22 @@ end
 
 function state.snapshot()
     local elapsed = os.clock() - session.startedAt
-    return { version=state.version, status = state.status, detail = state.detail, lastAction = state.lastAction, gameVisible = state.gameVisible, raidsCompleted = session.completed, rewards = table.clone(session.rewards), rates = Session.rates(session.rewards, elapsed), runtimeSeconds = elapsed, webhook = state.webhookStatus, performance=state.performanceNote, fpsCap=performance and performance.appliedFPS, stopped = state.stopped }
+    return { version=state.version, mobileSafe=mobileSafe, overlayError=state.overlayError, performanceError=state.performanceError, status = state.status, detail = state.detail, lastAction = state.lastAction, gameVisible = state.gameVisible, raidsCompleted = session.completed, rewards = table.clone(session.rewards), rates = Session.rates(session.rewards, elapsed), runtimeSeconds = elapsed, webhook = state.webhookStatus, performance=state.performanceNote, fpsCap=performance and performance.appliedFPS, stopped = state.stopped }
 end
 task.spawn(function()
     local failures, nextOverlay, nextCheckpoint = 0, 0, 0
     while not state.stopped do
         if type(environment.Config) == "table" and environment.Config.Enabled == false then state.stop("Disabled in Config"); break end
         local now = os.clock()
+        if performance then
+            local ok,message=pcall(performance.step,performance)
+            if not ok then
+                pcall(performance.destroy,performance)
+                performance=nil
+                state.performanceNote="Visual optimization disabled after an error"
+                state.performanceError=tostring(message)
+            end
+        end
         if now>=nextCheckpoint then checkpoint(true); nextCheckpoint=now+2 end
         delivery:tick(now)
         if now >= state.nextAction then
@@ -1413,7 +1526,13 @@ task.spawn(function()
             end
         end
         if overlay and now >= nextOverlay then
-            overlay:update(state, session, describe(session.rewards, 600), Session.duration(now - session.startedAt))
+            local ok,message=pcall(function()
+                if overlay:isVisible() then overlay:update(state,session,Session.duration(now-session.startedAt)) end
+            end)
+            if not ok then
+                discardOverlay(message)
+                checkpoint(true)
+            end
             nextOverlay = now + 1
         end
         task.wait(0.35)

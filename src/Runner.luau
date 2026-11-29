@@ -9,7 +9,7 @@ local supplied = environment.Config or {}
 assert(type(supplied) == "table", "Config must be a table")
 local defaults = {
     Enabled = true, TargetRaid = "Auto", RaidTier = "Auto",
-    AutoRetry = true, BoostFPS = true, FPSCap = 30,
+    AutoRetry = true, BoostFPS = true, FPSCap = 30, MobileSafeMode = true,
     AutoAbilities = true,
     AbilitiesOnGuardBreak = false,
     CollectRaidChests = true, UseChestKeys = true, PreferredCard = "Auto",
@@ -33,7 +33,8 @@ for key, fallback in pairs(defaults) do
     config[key] = value
 end
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
-local state = { version="0.7.3", stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local mobileSafe=config.MobileSafeMode and game:GetService("UserInputService").TouchEnabled
+local state = { version="0.8.0", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -51,7 +52,7 @@ function state.stop(reason)
     if state.retryThread then pcall(task.cancel,state.retryThread) end
     if state.returnThread then pcall(task.cancel,state.returnThread) end
     if performance then performance:destroy() end
-    if overlay then overlay:destroy() end
+    if overlay then pcall(overlay.destroy,overlay) end
     if renderDisabled then pcall(RunService.Set3dRenderingEnabled, RunService, true) end
 end
 if not config.Enabled then state.stop("Disabled in Config"); return state end
@@ -200,26 +201,45 @@ delivery = embedded.Delivery().new(state, config.WebhookURL, request or http_req
 if saved and saved.accountingVersion == 2 and saved.delivery then delivery:restore(saved.delivery) end
 performance=embedded.Performance().new(config,{world=workspace,lighting=game:GetService("Lighting")},{
     setFPS=setfpscap or environment.set_fps_cap,getFPS=getfpscap or environment.get_fps_cap,
-    meshPerformance=Enum.RenderFidelity.Performance,hiddenParticles=NumberSequence.new(1),defer=task.defer,
+    meshPerformance=Enum.RenderFidelity.Performance,hiddenParticles=NumberSequence.new(1),safeMode=mobileSafe,pause=task.wait,
 },saved and saved.performance)
 state.performanceNote=performance.warning
+local function discardOverlay(reason)
+    state.overlayError=tostring(reason)
+    if overlay then pcall(overlay.destroy,overlay);overlay=nil end
+    if renderDisabled and pcall(RunService.Set3dRenderingEnabled,RunService,true) then renderDisabled=false end
+    state.gameVisible=not renderDisabled
+    state.visuals={disableRendering=renderDisabled,blackScreen=false}
+    note("Overlay disabled after an error; raids continue")
+end
 local function applyView(disableRendering, blackScreen)
-    local ok = pcall(RunService.Set3dRenderingEnabled, RunService, not disableRendering)
-    if ok then renderDisabled = disableRendering end
+    if not overlay then disableRendering=false;blackScreen=false end
+    disableRendering=disableRendering and not mobileSafe
+    local ok=true
+    local renderingFailed=false
+    if disableRendering~=renderDisabled then
+        ok=pcall(RunService.Set3dRenderingEnabled,RunService,not disableRendering)
+        renderingFailed=not ok
+        if ok then renderDisabled=disableRendering end
+    end
     state.gameVisible = not renderDisabled and not blackScreen
     state.visuals = { disableRendering=renderDisabled, blackScreen=blackScreen }
-    overlay:setView(blackScreen, state.gameVisible)
-    if not ok then note("Executor could not change 3D rendering") end
+    if overlay then
+        local viewOK,reason=pcall(overlay.setView,overlay,blackScreen,state.gameVisible,renderDisabled,not mobileSafe)
+        if not viewOK then discardOverlay(reason);ok=false end
+    end
+    if renderingFailed then note("Executor could not change 3D rendering") end
     checkpoint(true)
     return ok
 end
 function state.setGameVisible(visible)
     if state.stopped then return false end
     local ok = applyView(not visible, not visible)
-    if ok then note(visible and "Game view restored; raids continue" or "Black screen and GPU saving enabled") end
+    if ok then note(visible and "Game view restored; raids continue" or mobileSafe and "Black screen enabled; mobile safe mode" or "Black screen and GPU saving enabled") end
     return ok
 end
-overlay = embedded.Overlay().new(player, function() state.setGameVisible(not state.gameVisible) end, config, resourceInfo, Session.rates)
+local overlayOK,createdOverlay=pcall(embedded.Overlay().new,player,function()state.setGameVisible(not state.gameVisible)end,config,resourceInfo,Session.rates)
+if overlayOK then overlay=createdOverlay else state.overlayError=tostring(createdOverlay);note("Overlay unavailable; raids continue") end
 local visuals = saved and saved.visuals
 applyView(visuals and visuals.disableRendering == true or not visuals and config.Disable3DRendering,
     visuals and visuals.blackScreen == true or not visuals and config.BlackScreenOverlay)
@@ -666,13 +686,22 @@ end
 
 function state.snapshot()
     local elapsed = os.clock() - session.startedAt
-    return { version=state.version, status = state.status, detail = state.detail, lastAction = state.lastAction, gameVisible = state.gameVisible, raidsCompleted = session.completed, rewards = table.clone(session.rewards), rates = Session.rates(session.rewards, elapsed), runtimeSeconds = elapsed, webhook = state.webhookStatus, performance=state.performanceNote, fpsCap=performance and performance.appliedFPS, stopped = state.stopped }
+    return { version=state.version, mobileSafe=mobileSafe, overlayError=state.overlayError, performanceError=state.performanceError, status = state.status, detail = state.detail, lastAction = state.lastAction, gameVisible = state.gameVisible, raidsCompleted = session.completed, rewards = table.clone(session.rewards), rates = Session.rates(session.rewards, elapsed), runtimeSeconds = elapsed, webhook = state.webhookStatus, performance=state.performanceNote, fpsCap=performance and performance.appliedFPS, stopped = state.stopped }
 end
 task.spawn(function()
     local failures, nextOverlay, nextCheckpoint = 0, 0, 0
     while not state.stopped do
         if type(environment.Config) == "table" and environment.Config.Enabled == false then state.stop("Disabled in Config"); break end
         local now = os.clock()
+        if performance then
+            local ok,message=pcall(performance.step,performance)
+            if not ok then
+                pcall(performance.destroy,performance)
+                performance=nil
+                state.performanceNote="Visual optimization disabled after an error"
+                state.performanceError=tostring(message)
+            end
+        end
         if now>=nextCheckpoint then checkpoint(true); nextCheckpoint=now+2 end
         delivery:tick(now)
         if now >= state.nextAction then
@@ -686,7 +715,13 @@ task.spawn(function()
             end
         end
         if overlay and now >= nextOverlay then
-            overlay:update(state, session, describe(session.rewards, 600), Session.duration(now - session.startedAt))
+            local ok,message=pcall(function()
+                if overlay:isVisible() then overlay:update(state,session,Session.duration(now-session.startedAt)) end
+            end)
+            if not ok then
+                discardOverlay(message)
+                checkpoint(true)
+            end
             nextOverlay = now + 1
         end
         task.wait(0.35)

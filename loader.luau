@@ -5,12 +5,13 @@ getgenv().Config = {
     AutoRetry = true,              -- Repeat the same raid/tier after wins. False returns to the world.
     BoostFPS = true,               -- Reduce visual effects, shadows and mesh detail. Preserve geometry.
     FPSCap = 30,                   -- Optional frame limit. 0 leaves the current limit unchanged.
+    MobileSafeMode = true,         -- Touch clients: skip rendering/FPS hooks and mesh edits.
     AutoAbilities = true,          -- Activate ready champion abilities.
     AbilitiesOnGuardBreak = false, -- True: only cast against an engaged enemy with broken guard.
     CollectRaidChests = true,      -- Open eligible chests during raids.
     UseChestKeys = true,           -- False: open only free chests and preserve your keys.
     PreferredCard = "Auto", -- Automatic ranking; a card ID only breaks equal-score ties.
-    Disable3DRendering = true,      -- Restore rendering automatically when the runner stops.
+    Disable3DRendering = true,      -- Mobile safe mode leaves rendering unchanged.
     BlackScreenOverlay = true,     -- Simple text on black, colored icons and a game-view toggle.
     WebhookURL = "",                -- Optional Discord webhook. Keep your configured copy private.
 }

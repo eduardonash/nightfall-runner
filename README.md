@@ -12,12 +12,13 @@ getgenv().Config = {
     AutoRetry = true,              -- Repeat the same raid and tier after a win.
     BoostFPS = true,               -- Reversible reduction of visual effects, shadows and mesh detail.
     FPSCap = 30,                   -- 0 leaves the current frame limit unchanged.
+    MobileSafeMode = true,         -- Touch clients: skip rendering/FPS hooks and mesh edits.
     AutoAbilities = true,          -- Activate ready champion abilities.
     AbilitiesOnGuardBreak = false, -- True: only cast against an engaged enemy with broken guard.
     CollectRaidChests = true,      -- Open eligible raid chests.
     UseChestKeys = true,           -- False: free chests only; preserve owned keys.
     PreferredCard = "Auto", -- Automatic ranking; a card ID only breaks equal-score ties.
-    Disable3DRendering = true,      -- Restored when stopped.
+    Disable3DRendering = true,      -- Mobile safe mode leaves rendering unchanged.
     BlackScreenOverlay = true,     -- Status and statistics only.
     WebhookURL = "",                -- Optional Discord webhook.
 }
@@ -46,9 +47,13 @@ Set `getgenv().Config.Enabled = false` or run `getgenv().NightfallRunner.stop()`
 
 Raid entry and return use different Roblox places. The runner queues its loader for each teleport and checkpoints counters, totals and pending reports in the executor's local file storage. A session token prevents an older queued copy from restarting after a manual stop or re-execution. New manual executions start a fresh session.
 
-`BoostFPS = true` disables cosmetic particle/trail/beam effects and post-processing, turns off shadows and selects performance mesh detail. Existing and newly spawned effects are handled. It preserves parts, meshes, collisions, characters, chests, target instances and scripts. Stopping restores changed visual properties. Showing the game still uses the configured lower graphics.
+`BoostFPS = true` gradually disables cosmetic effects and shadows. Startup walks the scene in small batches instead of requesting a full descendant list; new objects enter a bounded queue instead of creating individual tasks. Each runner iteration processes at most 48 objects on desktop or 16 in mobile safe mode, with a time check between objects. Excess queued cosmetic work is skipped. It preserves geometry, collisions, characters, chests and scripts. Stopping releases pending work and restores changed properties in batches.
 
-`FPSCap` defaults to 30 for unattended running. Set another positive integer up to 1000, or use 0 to leave the current cap untouched. A positive limit requires executor `setfpscap` support. The original cap is retained through raid teleports and restored on stop when `getfpscap` is available; otherwise stopping removes the custom limit. Unsupported FPS controls are reported without stopping raid automation.
+`MobileSafeMode = true` is the default and applies when Roblox reports `UserInputService.TouchEnabled`. It leaves native 3D rendering and executor FPS controls untouched, even when `Disable3DRendering` or `FPSCap` is configured. It also avoids changing mesh fidelity, part shadow flags and particle transparency or clearing particle buffers. Cosmetic emitters, trails and post-processing can still be disabled gradually. The black overlay and show/hide button continue to work; button captions reflect whether rendering was actually disabled. `MobileSafeMode = false` permits the normal rendering/FPS controls on touch clients. Touch support is a conservative input-capability check, not an exact operating-system detector.
+
+Hidden overlays skip their refresh and formatting work. Visible summaries update at most once per second and write only changed values. Overlay creation, view changes and refresh errors are isolated from raid automation; a failed overlay is removed and rendering disabled by the runner is restored when possible. Visual optimization errors disable that optimizer while the raid loop continues. `getgenv().NightfallRunner.snapshot()` exposes `mobileSafe`, `overlayError` and `performanceError` for diagnosis. These changes passed simulated workload and UI tests; the reported mobile crash has not been reproduced on the affected device.
+
+Outside mobile safe mode, `FPSCap` defaults to 30 for unattended running. Set another positive integer up to 1000, or use 0 to leave the current cap untouched. A positive limit requires executor `setfpscap` support. The original cap is retained through raid teleports and restored on stop when `getfpscap` is available; otherwise stopping removes the custom limit. Unsupported FPS controls are reported without stopping raid automation.
 
 ## Runtime
 
@@ -57,6 +62,8 @@ Raid entry and return use different Roblox places. The runner queues its loader 
 Requires an executor with `getgenv`, `loadstring`, game HTTP loading, `queue_on_teleport`, executor file support and the native game module environment. Webhooks require `request`, `http_request` or `syn.request`. Rendering and anti-AFK capabilities depend on the executor. The webhook URL is passed through the executor's private teleport queue. No webhook URL is embedded in the repository.
 
 ## Development
+
+Run `python tests/check_views.py <path-to-luau>` for overlay no-work/reuse checks and the runner's rendering/error-recovery behavior with simulated Roblox UI objects.
 
 Run `./build.ps1` to rebuild the self-contained `NightfallRaid.luau`. Run `luau tests/session.luau` for reward accounting, tier selection and restored-run deduplication. Run `luau tests/delivery.luau` for webhook queue persistence and embed checks. `tests/cycle.luau` verifies retry/fallback decisions and in-place reward baselines; `tests/performance.luau` checks reversible graphics changes, preserved geometry and frame-cap behavior.
 

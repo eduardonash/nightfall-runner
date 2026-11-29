@@ -12,6 +12,10 @@ local function amount(value)
 end
 
 function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
+    local destroyed=false
+    local function set(object,property,value)
+        if object[property]~=value then object[property]=value end
+    end
     local gui = Instance.new("ScreenGui")
     gui.Name = "NightfallRaidOverlay"
     gui.IgnoreGuiInset = true
@@ -169,41 +173,48 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
     gui.Parent = player:WaitForChild("PlayerGui")
 
     return {
-        setView = function(_, blackScreen, gameVisible)
-            background.Visible = blackScreen
-            button.Text = gameVisible and "Hide game · save GPU" or "Show game · enable 3D"
+        isVisible = function()
+            return not destroyed and gui.Parent~=nil and gui.Enabled and background.Visible
         end,
-        update = function(_, state, session, _rewardText, elapsed)
-            raid.Text = state.raidName or "Choosing raid"
-            status.Text = "ϟ  " .. state.status
+        setView = function(_, blackScreen, gameVisible,renderDisabled,canDisableRendering)
+            background.Visible = blackScreen
+            button.Text = gameVisible and (canDisableRendering==false and "Hide game" or "Hide game · save GPU") or (renderDisabled and "Show game · enable 3D" or "Show game")
+        end,
+        update = function(self, state, session, elapsed)
+            if not self:isVisible() then return end
+            set(raid,"Text",state.raidName or "Choosing raid")
+            set(status,"Text","ϟ  " .. state.status)
             local lower = state.status:lower()
-            status.TextColor3 = lower:match("error") and colors.red or lower:match("waiting") and colors.orange or colors.green
+            set(status,"TextColor3",lower:match("error") and colors.red or lower:match("waiting") and colors.orange or colors.green)
             local current = state.progress or {}
-            progress.Text = string.format("Stage %d/%d", current.stageIndex or 0, current.stagesTotal or 0)
+            local progressText=string.format("Stage %d/%d", current.stageIndex or 0, current.stagesTotal or 0)
             if current.arena then
-                progress.Text ..= string.format("  ·  Arena %s/%s", tostring(current.arena), tostring(current.maximum or "?"))
+                progressText ..= string.format("  ·  Arena %s/%s", tostring(current.arena), tostring(current.maximum or "?"))
             end
-            progress.Text ..= "  ·  Enemies left: " .. tostring(current.enemies or 0)
-            completed.Text = "✓  Raids completed " .. amount(session.completed)
-            runtime.Text = "Session " .. elapsed
+            progressText ..= "  ·  Enemies left: " .. tostring(current.enemies or 0)
+            set(progress,"Text",progressText)
+            set(completed,"Text","✓  Raids completed " .. amount(session.completed))
+            set(runtime,"Text","Session " .. elapsed)
             local keys = {}
             for key in pairs(session.rewards) do if not primary[key] then table.insert(keys, key) end end
             table.sort(keys)
             for index, key in ipairs(keys) do
                 if not rewardRows[key] then addReward(key, index + 3) end
-                rewardRows[key].row.LayoutOrder = index + 3
+                set(rewardRows[key].row,"LayoutOrder",index+3)
             end
             local rates = ratesFor(session.rewards, os.clock() - session.startedAt)
             for key, widgets in pairs(rewardRows) do
-                widgets.value.Text = amount(session.rewards[key] or 0)
-                widgets.rate.Text = "~ " .. amount(rates[key] or 0) .. "/h"
+                set(widgets.value,"Text",amount(session.rewards[key] or 0))
+                set(widgets.rate,"Text","~ " .. amount(rates[key] or 0) .. "/h")
             end
             local webhook = state.webhookStatus:lower()
             local problem = webhook:match("failed") or webhook:match("invalid") or webhook:match("unavailable") or webhook:match("unconfirmed") or webhook:match("full") or webhook:match("retry")
-            warning.Visible = problem ~= nil or state.performanceNote~=nil
-            warning.Text = problem and state.webhookStatus or state.performanceNote or ""
+            set(warning,"Visible",problem ~= nil or state.performanceNote~=nil)
+            set(warning,"Text",problem and state.webhookStatus or state.performanceNote or "")
         end,
         destroy = function()
+            if destroyed then return end
+            destroyed=true
             connection:Disconnect()
             if resizeConnection then resizeConnection:Disconnect() end
             gui:Destroy()
