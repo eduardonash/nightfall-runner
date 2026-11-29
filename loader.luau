@@ -1,7 +1,7 @@
 getgenv().Config = {
     Enabled = true,                -- Set false to stop the runner.
     TargetRaid = "Auto",            -- Auto, marines, or curse_city. Display names also work.
-    RaidTier = "Auto",              -- Auto or an exact unlocked tier number, e.g. 4. Tier 0 is introductory.
+    RaidTier = "Auto",              -- Auto or an exact unlocked tier, e.g. 6 or "6". 0 is introductory.
     AutoRetry = true,              -- Repeat the same raid/tier after wins. False returns to the world.
     BoostFPS = true,               -- Reduce visual effects, shadows and mesh detail. Preserve geometry.
     FPSCap = 30,                   -- Optional frame limit. 0 leaves the current limit unchanged.

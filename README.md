@@ -8,7 +8,7 @@ Copy [loader.luau](loader.luau), edit the configuration above the loadstring, th
 getgenv().Config = {
     Enabled = true,                -- Master switch.
     TargetRaid = "Auto",            -- Auto, marines, curse_city, or the displayed raid name.
-    RaidTier = "Auto",              -- Auto or an exact unlocked tier number, e.g. 4. 0 = introductory.
+    RaidTier = "Auto",              -- Auto or an exact unlocked tier, e.g. 6 or "6". 0 = introductory.
     AutoRetry = true,              -- Repeat the same raid and tier after a win.
     BoostFPS = true,               -- Reversible reduction of visual effects, shadows and mesh detail.
     FPSCap = 30,                   -- 0 leaves the current frame limit unchanged.
@@ -27,7 +27,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall
 
 `TargetRaid` selects the raid: `"Auto"`, `"marines"` / `"Marines"`, or `"curse_city"` / `"Curse City"`. The selected raid must be offered and satisfy the game's unlock and team restrictions. An unavailable selection displays its reason and waits.
 
-`RaidTier = "Auto"` chooses the highest unlocked tier whose enemy level is at most the weakest equipped champion's level. Defeat lowers the automatic tier ceiling; three wins remove that ceiling. A numeric `RaidTier`, such as `RaidTier = 4`, requests that exact tier and keeps it after defeats. A fixed tier bypasses the automatic team-level estimate while retaining the game's tier unlock checks. Locked tiers display a reason rather than silently selecting another tier. Auto raid selection skips class restrictions the current team cannot satisfy.
+`RaidTier = "Auto"` chooses the highest unlocked tier whose enemy level is at most the weakest equipped champion's level. Defeat lowers the automatic tier ceiling; three wins remove that ceiling. A number or numeric string, such as `RaidTier = 6` or `RaidTier = "6"`, requests that exact tier and keeps it after defeats. A fixed tier bypasses the automatic team-level estimate while retaining the game's tier unlock checks. Locked tiers display a reason rather than silently selecting another tier. Auto raid selection skips class restrictions the current team cannot satisfy.
 
 Auto raid selection examines the offered raids in their game-provided order and picks the first one the equipped team is eligible to enter. It checks raid access, quest and boss unlocks, and team restrictions. Auto tier selection starts at the highest unlocked tier and works downward until the native enemy level is no higher than the weakest equipped champion. For the current level curve, a weakest champion at level 39 can select tier 4 (level 35 enemies), while tier 5 (level 40) is above that estimate.
 

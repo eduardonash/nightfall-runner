@@ -747,7 +747,11 @@ for key, fallback in pairs(defaults) do
     local value = supplied[key]
     if value == nil then value = fallback end
     if key == "RaidTier" then
-        assert(value == "Auto" or type(value) == "number" and value >= 0 and value % 1 == 0, 'Config.RaidTier must be "Auto" or a nonnegative integer')
+        if type(value)=="string" then
+            local trimmed=value:match("^%s*(.-)%s*$")
+            value=trimmed:lower()=="auto" and "Auto" or tonumber(trimmed)
+        end
+        assert(value == "Auto" or type(value) == "number" and value >= 0 and value % 1 == 0, 'Config.RaidTier must be "Auto" or a nonnegative integer, such as 6 or "6"')
     elseif key=="FPSCap" then
         assert(type(value)=="number" and value>=0 and value<=1000 and value%1==0,"Config.FPSCap must be an integer from 0 to 1000")
     else
@@ -756,7 +760,7 @@ for key, fallback in pairs(defaults) do
     config[key] = value
 end
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
-local state = { version="0.7.2", stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.7.3", stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
