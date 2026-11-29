@@ -11,7 +11,9 @@ local journal=Journal.new(function()return copy(records)end,function(value)recor
 local event={runId="run-1",clearSeconds=60,completed=1,elapsedSeconds=1800,
     drops={["item/gold"]=1000,["item/gems"]=20,["item/raid_medal"]=5},
     totals={["item/gold"]=1000,["item/gems"]=20,["item/raid_medal"]=5}}
-local options={rates=Session.rates,number=Session.number,info=function(key)return key end}
+local names={["item/gold"]="Gold",["item/gems"]="Gems",["item/raid_medal"]="Raid Medals"}
+local options={rates=Session.rates,number=Session.number,info=function(key)return names[key] or key end,
+    emojis={gold="<:gold:123456789012345678>",gems="bad emoji",raid_medal="<a:medals:987654321098765432>"}}
 local http={JSONEncode=function()return "fixture-json"end,JSONDecode=function()return {retry_after=1}end}
 local function make(request,sendJournal,destination)
     local state={stopped=false,webhookStatus="",version="0.6.0"}
@@ -35,11 +37,13 @@ assert(#queue.queue==1)
 local item=table.remove(queue.queue,1)
 queue.inFlight=item
 local embeds=item.payload.embeds
-assert(#embeds==1 and #embeds[1].fields==6)
-assert(embeds[1].fields[4].value:find("🪙 item/gold × 1,000",1,true))
-assert(embeds[1].fields[4].value:find("💎 item/gems × 20",1,true))
-assert(embeds[1].fields[4].value:find("🏅 item/raid_medal × 5",1,true))
-assert(embeds[1].fields[6].value:find("2,000",1,true))
+assert(#embeds==1 and #embeds[1].fields==3)
+assert(embeds[1].title=="Marines" and embeds[1].description=="Cleared in **00:01:00** · Raid **#1** · Session **00:30:00**")
+local fields=embeds[1].fields
+assert(fields[1].name=="<:gold:123456789012345678> Gold")
+assert(fields[1].value=="**+1,000** this raid · 1,000 total · ~2,000/hr")
+assert(fields[2].name=="💎 Gems" and fields[2].value=="**+20** this raid · 20 total · ~40/hr")
+assert(fields[3].name=="<a:medals:987654321098765432> Raid Medals")
 assert(embeds[1].footer.text:find("v0.6.0",1,true))
 queue:send(item)
 assert(calls==1 and records["1/run-1"].status=="delivered")
@@ -102,4 +106,15 @@ assert(calls==2)
 local legacy=make(function()error("Unidentifiable old report must not be sent")end)
 legacy:restore({queue={{attempts=0,payload={embeds={{title="Old report"}}}}},seen={}})
 assert(#legacy.queue==0)
-print("Webhook emoji, single-embed, durable deduplication, crash, timeout, restart and rate-limit checks passed")
+local many=table.clone(event)
+many.runId="many"
+many.drops={["item/gold"]=500}
+many.totals={["item/gems"]=200}
+for i=1,27 do many.totals[string.format("item/resource_%02d",i)]=1 end
+local compact=make(function()error("Layout fixture must never send")end)
+compact:enqueue(many,"Marines")
+local compactFields=compact.queue[1].payload.embeds[1].fields
+assert(compactFields[1].value=="**+500** this raid · 0 total · ~0/hr")
+assert(compactFields[2].value=="**+0** this raid · 200 total · ~400/hr")
+assert(#compactFields==25 and compactFields[25].value=="5 more resource types")
+print("Compact webhook layout, custom emoji and fallback, deduplication, crash, timeout, restart and rate-limit checks passed")

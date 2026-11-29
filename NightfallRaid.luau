@@ -313,15 +313,52 @@ end
 embedded.Delivery = function()
 local Delivery = {}
 
-local function resourceIcon(key)
-    if key=="item/gold" then return "🪙" end
-    if key=="item/gems" then return "💎" end
-    if key=="item/raid_medal" then return "🏅" end
-    if key:find("fruit",1,true) then return "🍎" end
-    if key:find("key",1,true) then return "🗝️" end
-    if key:find("shard",1,true) then return "🔹" end
-    if key:find("token",1,true) or key:find("voucher",1,true) then return "🎟️" end
-    return "📦"
+local coreRewards = {
+    ["item/gold"] = {order = 1, icon = "🪙"},
+    ["item/gems"] = {order = 2, icon = "💎"},
+    ["item/raid_medal"] = {order = 3, icon = "🏅"},
+}
+
+local function isCustomEmoji(value)
+    return type(value) == "string" and value:match("^<a?:[%w_]+:%d+>$") ~= nil and #value <= 64
+end
+
+local function rewardFields(event, resources)
+    local keys, seen, fields = {}, {}, {}
+    for _, amounts in ipairs({event.drops, event.totals}) do
+        for key in pairs(amounts) do
+            if not seen[key] then
+                table.insert(keys, key)
+                seen[key] = true
+            end
+        end
+    end
+    table.sort(keys, function(a, b)
+        local ap = coreRewards[a] and coreRewards[a].order or 4
+        local bp = coreRewards[b] and coreRewards[b].order or 4
+        if ap == bp then return a < b end
+        return ap < bp
+    end)
+
+    local rates = resources.rates(event.totals, event.elapsedSeconds)
+    local number = resources.number
+    local remaining = 4800
+    for index, key in ipairs(keys) do
+        local name = resources.info(key)
+        local itemId = key:match("^item/(.+)$")
+        local emoji = itemId and resources.emojis and resources.emojis[itemId]
+        if not isCustomEmoji(emoji) then emoji = coreRewards[key] and coreRewards[key].icon end
+        if emoji then name = emoji .. " " .. name end
+        local value = string.format("**+%s** this raid · %s total · ~%s/hr",
+            number(event.drops[key] or 0), number(event.totals[key] or 0), number(rates[key] or 0))
+        if index > 24 or #name > 256 or #name + #value > remaining then
+            table.insert(fields, {name = "More rewards", value = string.format("%d more resource types", #keys - index + 1)})
+            break
+        end
+        table.insert(fields, {name = name, value = value})
+        remaining -= #name + #value
+    end
+    return fields
 end
 
 function Delivery.new(state, url, requestFunction, http, describe, duration, resources, persistence)
@@ -355,42 +392,28 @@ function Delivery.new(state, url, requestFunction, http, describe, duration, res
             end
         end
     end
-    local function formatRewards(values)
-        if not resources then return describe(values,700) end
-        local keys,lines,size={},{},0
-        for key in pairs(values)do table.insert(keys,key)end
-        table.sort(keys)
-        for _,key in ipairs(keys)do
-            local label=resources.info(key)
-            local line=resourceIcon(key).." "..label.." × "..resources.number(values[key])
-            if size+#line+1>700 then table.insert(lines,"...");break end
-            table.insert(lines,line);size+=#line+1
-        end
-        return #lines>0 and table.concat(lines,"\n") or "None recorded"
-    end
     function self:enqueue(event,name)
         local id=tostring(event.runId)
         if url=="" or not valid or type(requestFunction)~="function" or self.seen[id] then return end
         if #self.queue>=20 then state.webhookStatus="Webhook queue full";return end
         self.seen[id]=true
-        local fields={
-            {name="Clear time",value=duration(event.clearSeconds),inline=true},
-            {name="Raids completed",value=tostring(event.completed),inline=true},
-            {name="Session runtime",value=duration(event.elapsedSeconds),inline=true},
-            {name="Drops earned",value=formatRewards(event.drops),inline=false},
-            {name="Session totals",value=formatRewards(event.totals),inline=false},
+        local fields = resources and rewardFields(event, resources) or {
+            {name = "This raid", value = describe(event.drops, 700)},
+            {name = "Session rewards", value = describe(event.totals, 700)},
         }
-        if resources then
-            table.insert(fields,{name="Approximate gains per hour",value=formatRewards(resources.rates(event.totals,event.elapsedSeconds)),inline=false})
-        end
+        if #fields == 0 then fields[1] = {name = "Rewards", value = "None recorded"} end
         table.insert(self.queue,{runId=id,attempts=0,payload={allowed_mentions={parse={}},embeds={{
-            title="Raid completed · "..name,color=16748312,fields=fields,
-            footer={text="Nightfall v"..(state.version or "dev").." · Hourly estimates include waits and teleports."},
+            title = name,
+            description = string.format("Cleared in **%s** · Raid **#%d** · Session **%s**",
+                duration(event.clearSeconds), event.completed, duration(event.elapsedSeconds)),
+            color = 0xC99451,
+            fields = fields,
+            footer = {text = "Nightfall v" .. (state.version or "dev")},
         }}}})
         changed()
     end
     function self:requestBody(item)
-        -- Exactly one summary embed, including emojis in the resource text itself.
+        -- Preserve one embed when resuming a report queued by an earlier version.
         item.payload.embeds={item.payload.embeds[1]}
         item.payload.attachments=nil
         return "application/json",http:JSONEncode(item.payload)
@@ -428,7 +451,12 @@ function Delivery.new(state, url, requestFunction, http, describe, duration, res
                 local hasEmoji=false
                 for _,embed in ipairs(message.embeds)do
                     for _,field in ipairs(embed.fields or {})do
-                        if type(field.value)=="string" and (field.value:find("🪙",1,true) or field.value:find("💎",1,true) or field.value:find("🏅",1,true)) then hasEmoji=true end
+                        local label = field.name or ""
+                        local value = field.value or ""
+                        if isCustomEmoji(label:match("^(<[^>]+>)")) then hasEmoji = true end
+                        for _, reward in pairs(coreRewards) do
+                            if label:find(reward.icon, 1, true) or value:find(reward.icon, 1, true) then hasEmoji = true end
+                        end
                     end
                 end
                 receipt={version=state.version,embeds=#message.embeds,hasEmoji=hasEmoji}
@@ -825,6 +853,7 @@ local defaults = {
     AbilitiesOnGuardBreak = false,
     CollectRaidChests = true, UseChestKeys = true, PreferredCard = "Auto",
     Disable3DRendering = true, BlackScreenOverlay = true, WebhookURL = "",
+    WebhookRewardEmojis = {},
 }
 local config = {}
 for key, fallback in pairs(defaults) do
@@ -845,7 +874,7 @@ for key, fallback in pairs(defaults) do
 end
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
 local mobileSafe=config.MobileSafeMode and game:GetService("UserInputService").TouchEnabled
-local state = { version="0.8.0", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.8.1", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -1007,7 +1036,7 @@ end,function(records)
     return true
 end)
 delivery = embedded.Delivery().new(state, config.WebhookURL, request or http_request or (syn and syn.request), Http, describe, Session.duration,
-    { rates=Session.rates, number=Session.number, info=resourceInfo },
+    { rates=Session.rates, number=Session.number, info=resourceInfo, emojis=config.WebhookRewardEmojis },
     {journal=sendJournal,changed=function()checkpoint(true)end})
 if saved and saved.accountingVersion == 2 and saved.delivery then delivery:restore(saved.delivery) end
 performance=embedded.Performance().new(config,{world=workspace,lighting=game:GetService("Lighting")},{

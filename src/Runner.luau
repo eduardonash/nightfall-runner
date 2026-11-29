@@ -14,6 +14,7 @@ local defaults = {
     AbilitiesOnGuardBreak = false,
     CollectRaidChests = true, UseChestKeys = true, PreferredCard = "Auto",
     Disable3DRendering = true, BlackScreenOverlay = true, WebhookURL = "",
+    WebhookRewardEmojis = {},
 }
 local config = {}
 for key, fallback in pairs(defaults) do
@@ -34,7 +35,7 @@ for key, fallback in pairs(defaults) do
 end
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
 local mobileSafe=config.MobileSafeMode and game:GetService("UserInputService").TouchEnabled
-local state = { version="0.8.0", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.8.1", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -196,7 +197,7 @@ end,function(records)
     return true
 end)
 delivery = embedded.Delivery().new(state, config.WebhookURL, request or http_request or (syn and syn.request), Http, describe, Session.duration,
-    { rates=Session.rates, number=Session.number, info=resourceInfo },
+    { rates=Session.rates, number=Session.number, info=resourceInfo, emojis=config.WebhookRewardEmojis },
     {journal=sendJournal,changed=function()checkpoint(true)end})
 if saved and saved.accountingVersion == 2 and saved.delivery then delivery:restore(saved.delivery) end
 performance=embedded.Performance().new(config,{world=workspace,lighting=game:GetService("Lighting")},{

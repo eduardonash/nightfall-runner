@@ -14,6 +14,7 @@ getgenv().Config = {
     Disable3DRendering = true,      -- Mobile safe mode leaves rendering unchanged.
     BlackScreenOverlay = true,     -- Simple text on black, colored icons and a game-view toggle.
     WebhookURL = "",                -- Optional Discord webhook. Keep your configured copy private.
+    WebhookRewardEmojis = {},      -- Optional server emoji codes keyed by gold, gems, raid_medal, or other item IDs.
 }
 
 getgenv().Config.RaidTier = tonumber(getgenv().Config.RaidTier) or getgenv().Config.RaidTier
