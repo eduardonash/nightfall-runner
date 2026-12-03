@@ -1,24 +1,39 @@
 local Cycle={}
 local RAID_COOLDOWN = 4 * 60
+local MAX_START_DELAY = 60
 
-function Cycle.cooldownUntil(snapshot, now)
+function Cycle.cooldownUntil(snapshot, now, requestedAt)
     local startedAt = snapshot.startedAtServerTime
     if type(startedAt) ~= "number" or startedAt <= 0 then
         local elapsed = snapshot.clearTimeSeconds
-        if type(elapsed) ~= "number" or elapsed <= 0 then return nil end
-        startedAt = now - elapsed
+        startedAt = type(elapsed) == "number" and elapsed > 0 and now - elapsed or nil
     end
-    return startedAt + RAID_COOLDOWN
+    -- Use the departure time only when it is close enough to belong to this run.
+    if type(requestedAt) == "number" and requestedAt > 0 and requestedAt <= now
+        and requestedAt >= (startedAt or now) - MAX_START_DELAY then
+        startedAt = math.min(startedAt or requestedAt, requestedAt)
+    end
+    return startedAt and startedAt + RAID_COOLDOWN
+end
+
+function Cycle.observeRaid(state, snapshot, now)
+    local runId = snapshot.runId
+    if runId == nil or state.cooldownRunId == runId then return end
+    local pending = state.pendingRaidStart
+    if pending and pending.fromRunId == runId then return end
+    local deadline = Cycle.cooldownUntil(snapshot, now, pending and pending.at)
+    if deadline then
+        state.nextRaidAt, state.cooldownRunId = deadline, runId
+        state.pendingRaidStart = nil
+    end
 end
 
 function Cycle.cooldownRemaining(untilTime, now)
     return type(untilTime) == "number" and math.max(0, math.ceil(untilTime - now)) or 0
 end
 
-function Cycle.action(config, status, returningForRetry, estimatedRemaining)
+function Cycle.action(config, status)
     if not config.AutoRetry or (status ~= "victory" and config.RaidTier == "Auto") then return "lobby" end
-    -- The results screen has no verified cooldown-ready field. Use the lobby's native ready state for short clears.
-    if returningForRetry or (estimatedRemaining or 0) > 0 then return "lobby_retry" end
     return "retry"
 end
 
@@ -46,7 +61,6 @@ function Cycle.reset(state,balances)
     state.retryRequestedAt,state.retryFailed,state.retryThread=nil,nil,nil
     state.returnThread=nil
     state.retryPromptClicked,state.retryConfirmed,state.nextRetryConfirmationAt=nil,nil,nil
-    state.cooldownReturn = nil
 end
 
 return Cycle

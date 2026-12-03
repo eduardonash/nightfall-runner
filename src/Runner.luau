@@ -37,7 +37,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = config.MobileSafeMode and isTouch
-local state = { version="0.8.3", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.8.4", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -140,8 +140,8 @@ if saved then
         note("Reward tracking corrected; old unverified totals cleared")
     end
     state.raidName, state.tier, state.tierCeiling, state.winStreak = saved.raidName, saved.tier, saved.tierCeiling, saved.winStreak
-    state.nextRaidAt = saved.nextRaidAt
-    state.lobbyRetry = saved.lobbyRetry
+    state.nextRaidAt, state.cooldownRunId = saved.nextRaidAt, saved.cooldownRunId
+    state.pendingRaidStart = saved.pendingRaidStart
 end
 state.session = session
 checkpoint = function(active)
@@ -151,7 +151,7 @@ checkpoint = function(active)
         performance=performance and performance:checkpoint() or nil,
         completed=session.completed, rewards=session.rewards, seen=session.seen,
         raidName=state.raidName, tier=state.tier, tierCeiling=state.tierCeiling, winStreak=state.winStreak,
-        nextRaidAt=state.nextRaidAt, lobbyRetry=state.lobbyRetry,
+        nextRaidAt=state.nextRaidAt, cooldownRunId=state.cooldownRunId, pendingRaidStart=state.pendingRaidStart,
         delivery=delivery and delivery:checkpoint() or nil,
     }
     local ok = pcall(writefile,sessionFile,Http:JSONEncode(payload))
@@ -280,8 +280,7 @@ local function resetRaidState(balances)
 end
 connect(Network.MatchResults_Snapshot.OnClientEvent, function(snapshot)
     if snapshot.gamemodeId ~= "raid" then return end
-    local nextRaidAt = Cycle.cooldownUntil(snapshot, workspace:GetServerTimeNow())
-    if nextRaidAt then state.nextRaidAt = math.max(state.nextRaidAt or 0, nextRaidAt) end
+    Cycle.observeRaid(state, snapshot, workspace:GetServerTimeNow())
     if snapshot.status=="ongoing" and state.activeRunId and state.activeRunId~=snapshot.runId then
         resetRaidState(read("Items"))
     end
@@ -323,6 +322,7 @@ local function perform(key, label, callback)
             note(string.format("%s; retry in %ds", state.status, delay))
         end
     end)
+    return true
 end
 
 local function currentRoster()
@@ -350,12 +350,6 @@ local function selectRaid()
         local block = Party.memberBlockReason("raid", plan.gamemodeData, { quests = context, clearedBosses = read("ClearedBosses"), fielded = fielded })
         if block and block ~= "" then return nil, text(block) end
         return plan
-    end
-    local retry = state.lobbyRetry
-    if retry and config.AutoRetry then
-        local plan = eligibleChallenge(retry.baseId, retry.tier)
-        if plan then return plan end
-        state.lobbyRetry = nil
     end
     local desired = config.TargetRaid:lower():gsub("[%W_]", "")
     local maximum = Party.playableTier(access, standing)
@@ -434,8 +428,7 @@ local function buyKeyIfAvailable()
                     local quantity = Merchants.getPackSize(offer)
                     local left = Merchants.weeklyLeft(offer, purchases[Merchants.weeklyKey(merchantId, offer.itemId)], Quests.dailyWeekOf(workspace:GetServerTimeNow()))
                     if (not left or left >= quantity) and (items[merchant.currencyId] or 0) >= Merchants.getTotalPrice(offer, quantity) then
-                        perform("buy-key", "Buying a raid chest key", function() return Network.PurchaseMerchantOffer:InvokeServer(merchantId, index, quantity) end)
-                        return true
+                        return perform("buy-key", "Buying a raid chest key", function() return Network.PurchaseMerchantOffer:InvokeServer(merchantId, index, quantity) end)
                     end
                 end
             end
@@ -544,22 +537,23 @@ local function completeRun(now)
         state.status="Sending raid results and icons"
         return true
     end
-    local action = Cycle.action(config, snapshot.status, state.cooldownReturn,
-        Cycle.cooldownRemaining(state.nextRaidAt, workspace:GetServerTimeNow()))
-    if action == "lobby_retry" and not state.cooldownReturn then
-        local base, tier = Raid.parseActivityId(snapshot.activityId or F.peek(Globals.ActivityId) or "")
-        if base and type(tier) == "number" then state.lobbyRetry = {baseId = base.id, tier = tier} end
-        state.cooldownReturn = true
-        checkpoint(true)
-    end
+    local action = Cycle.action(config, snapshot.status)
     if action=="retry" then
         local retry=Cycle.retryState(state.retryRequestedAt,now,state.retryFailed)
         if retry=="request" then
+            local serverNow = workspace:GetServerTimeNow()
+            local deadline = state.cooldownRunId == snapshot.runId and state.nextRaidAt
+            local remaining = Cycle.cooldownRemaining(deadline, serverNow)
+            if remaining > 0 then
+                state.status = "Waiting to retry · about " .. remaining .. "s"
+                return true
+            end
             Cycle.prepareRetry(state,read("Items"),now)
+            state.pendingRaidStart = {at = serverNow, fromRunId = snapshot.runId}
             checkpoint(true)
             note("Requesting a retry of the same raid and tier")
             state.retryThread=task.spawn(function()
-                local ok,result=pcall(Results.SetVote,"retry")
+                local ok=pcall(Results.SetVote,"retry")
                 -- Some UI services return false while their confirmation is pending.
                 if not ok then state.retryFailed=true end
             end)
@@ -568,7 +562,11 @@ local function completeRun(now)
             if now>=(state.nextRetryConfirmationAt or 0) then
                 state.nextRetryConfirmationAt=now+0.75
                 state.retryPromptClicked=state.retryPromptClicked or setmetatable({},{__mode="k"})
-                if RetryConfirm.accept(player:WaitForChild("PlayerGui"),activateRetryButton,state.retryPromptClicked) then
+                if RetryConfirm.accept(player:WaitForChild("PlayerGui"),function(button)
+                    state.pendingRaidStart = {at = workspace:GetServerTimeNow(), fromRunId = snapshot.runId}
+                    checkpoint(true)
+                    return activateRetryButton(button)
+                end,state.retryPromptClicked) then
                     state.retryRequestedAt=now
                     state.retryConfirmed=true
                     note("Accepted the raid retry confirmation")
@@ -578,9 +576,8 @@ local function completeRun(now)
             return true
         end
         if state.retryThread then pcall(task.cancel,state.retryThread);state.retryThread=nil end
+        state.pendingRaidStart = nil
         state.status="Retry did not start; returning to the world"
-    elseif action == "lobby_retry" then
-        state.status = "Returning to lobby for the game's ready check"
     else state.status="Returning to the world to select a raid" end
     if now >= (state.nextReturn or 0) then
         state.nextReturn=now+12
@@ -602,7 +599,6 @@ local function step(now)
     if mode ~= state.mode then
         state.mode = mode
         if mode == "raid" then
-            state.lobbyRetry = nil
             -- Keep the pre-departure snapshot across the raid teleport.
             resetRaidState(state.baseline or read("Items"))
             local base,tier=Raid.parseActivityId(F.peek(Globals.ActivityId) or "")
@@ -710,7 +706,11 @@ local function step(now)
     if lobby.state ~= "selecting" then state.status = "Raid lobby is starting"; return end
     local ready = F.peek(Lobby.ReadyStatus)
     if not ready then state.status = "Waiting for raid readiness"; return end
-    if ready.why_not and ready.why_not ~= "" then state.status = text(ready.why_not); return end
+    if ready.why_not and ready.why_not ~= "" then
+        state.departureAt = nil
+        state.status = text(ready.why_not)
+        return
+    end
     if now >= (state.departureAt or 0) then
         state.status = "Entering " .. state.raidName
         state.baseline = table.clone(read("Items"))
@@ -719,7 +719,12 @@ local function step(now)
         local sent = Transition.Depart({
             kind = "start",
             destination = { gamemodeId = "raid", activityId = Destination.activityOf("raid", lobby.gamemodeData), userIds = lobby.memberUserIds },
-            send = function(ticket) if not state.stopped then Lobby.SetReady(true, ticket) end end,
+            send = function(ticket)
+                if state.stopped then return end
+                state.pendingRaidStart = {at = workspace:GetServerTimeNow(), fromRunId = state.cooldownRunId}
+                checkpoint(true)
+                Lobby.SetReady(true, ticket)
+            end,
         })
         state.departureAt = now + (sent and 12 or 3)
     end
