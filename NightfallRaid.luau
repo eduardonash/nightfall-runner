@@ -294,8 +294,9 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
             end
             local webhook = state.webhookStatus:lower()
             local problem = webhook:match("failed") or webhook:match("invalid") or webhook:match("unavailable") or webhook:match("unconfirmed") or webhook:match("full") or webhook:match("retry")
-            set(warning,"Visible",problem ~= nil or state.performanceNote~=nil)
-            set(warning,"Text",problem and state.webhookStatus or state.performanceNote or "")
+            local message = state.idleWarning or (problem and state.webhookStatus) or state.performanceNote
+            set(warning,"Visible",message ~= nil)
+            set(warning,"Text",message or "")
         end,
         destroy = function()
             if destroyed then return end
@@ -568,6 +569,21 @@ return Journal
 end
 embedded.RunCycle = function()
 local Cycle={}
+local RAID_COOLDOWN = 4 * 60
+
+function Cycle.cooldownUntil(snapshot, now)
+    local startedAt = snapshot.startedAtServerTime
+    if type(startedAt) ~= "number" or startedAt <= 0 then
+        local elapsed = snapshot.clearTimeSeconds
+        if type(elapsed) ~= "number" or elapsed <= 0 then return nil end
+        startedAt = now - elapsed
+    end
+    return startedAt + RAID_COOLDOWN
+end
+
+function Cycle.cooldownRemaining(untilTime, now)
+    return type(untilTime) == "number" and math.max(0, math.ceil(untilTime - now)) or 0
+end
 
 function Cycle.action(config,status)
     return config.AutoRetry and (status=="victory" or config.RaidTier~="Auto") and "retry" or "lobby"
@@ -837,6 +853,43 @@ end
 return AbilityGuard
 
 end
+embedded.IdleMonitor = function()
+local IdleMonitor = {}
+
+function IdleMonitor.new(primary, fallback)
+    local self = {}
+
+    function self:handle(seconds, now)
+        local continuing = type(seconds) == "number" and self.seconds ~= nil
+            and seconds > self.seconds and self.at ~= nil and now - self.at < 90
+        local first, second = primary, fallback
+        if continuing and self.method == "primary" then first, second = fallback, primary end
+
+        local ok, result = pcall(first)
+        if ok and result ~= false then
+            self.method = first == primary and "primary" or "fallback"
+        else
+            ok, result = pcall(second)
+            self.method = ok and result ~= false and (second == primary and "primary" or "fallback") or nil
+        end
+        self.seconds = type(seconds) == "number" and seconds or nil
+        self.at = now
+        if not self.method then
+            self.warning = "Anti-AFK input unavailable · tap Show Game and interact"
+        elseif continuing then
+            self.warning = "Roblox still reports idle · tap Show Game and interact if it persists"
+        else
+            self.warning = nil
+        end
+        return self.warning
+    end
+
+    return self
+end
+
+return IdleMonitor
+
+end
 -- Standalone runner. All user settings come from getgenv().Config.
 local environment = getgenv()
 local previous=environment.NightfallRunner
@@ -873,8 +926,10 @@ for key, fallback in pairs(defaults) do
     config[key] = value
 end
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
-local mobileSafe=config.MobileSafeMode and game:GetService("UserInputService").TouchEnabled
-local state = { version="0.8.1", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local inputService = game:GetService("UserInputService")
+local isTouch = inputService.TouchEnabled
+local mobileSafe = config.MobileSafeMode and isTouch
+local state = { version="0.8.2", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -977,6 +1032,7 @@ if saved then
         note("Reward tracking corrected; old unverified totals cleared")
     end
     state.raidName, state.tier, state.tierCeiling, state.winStreak = saved.raidName, saved.tier, saved.tierCeiling, saved.winStreak
+    state.nextRaidAt = saved.nextRaidAt
 end
 state.session = session
 checkpoint = function(active)
@@ -986,6 +1042,7 @@ checkpoint = function(active)
         performance=performance and performance:checkpoint() or nil,
         completed=session.completed, rewards=session.rewards, seen=session.seen,
         raidName=state.raidName, tier=state.tier, tierCeiling=state.tierCeiling, winStreak=state.winStreak,
+        nextRaidAt=state.nextRaidAt,
         delivery=delivery and delivery:checkpoint() or nil,
     }
     local ok = pcall(writefile,sessionFile,Http:JSONEncode(payload))
@@ -1087,13 +1144,25 @@ local function connect(signal, callback) table.insert(connections, signal:Connec
 connect(player.OnTeleport,function(teleportState)
     if teleportState==Enum.TeleportState.Started then note("Teleport started; saving session"); checkpoint(true) end
 end)
-connect(player.Idled, function()
+local virtualInput
+local function movePointer()
+    virtualInput = virtualInput or inputService:CreateVirtualInput()
+    if not virtualInput then return false end
+    virtualInput:SendMouseDelta(Vector2.new(1, 0))
+end
+local function clickViewport()
+    local camera = workspace.CurrentCamera
+    if not camera then return false end
+    local virtualUser = game:GetService("VirtualUser")
+    virtualUser:CaptureController()
+    virtualUser:ClickButton2(camera.ViewportSize / 2, camera.CFrame)
+end
+local idle = embedded.IdleMonitor().new(isTouch and movePointer or clickViewport, isTouch and clickViewport or movePointer)
+connect(player.Idled, function(seconds)
     if state.stopped then return end
-    pcall(function()
-        local virtualUser = game:GetService("VirtualUser")
-        virtualUser:CaptureController()
-        virtualUser:ClickButton2(Vector2.new())
-    end)
+    local previous = state.idleWarning
+    state.idleWarning = idle:handle(seconds, os.clock())
+    if state.idleWarning and state.idleWarning ~= previous then warn("[Nightfall] " .. state.idleWarning) end
 end)
 local function resetRaidState(balances)
     if state.retryThread then pcall(task.cancel,state.retryThread)end
@@ -1102,6 +1171,8 @@ local function resetRaidState(balances)
 end
 connect(Network.MatchResults_Snapshot.OnClientEvent, function(snapshot)
     if snapshot.gamemodeId ~= "raid" then return end
+    local nextRaidAt = Cycle.cooldownUntil(snapshot, workspace:GetServerTimeNow())
+    if nextRaidAt then state.nextRaidAt = math.max(state.nextRaidAt or 0, nextRaidAt) end
     if snapshot.status=="ongoing" and state.activeRunId and state.activeRunId~=snapshot.runId then
         resetRaidState(read("Items"))
     end
@@ -1324,6 +1395,13 @@ local function fight(root)
     if used > 0 then note(string.format("Activated %d champion %s", used, used == 1 and "ability" or "abilities")) end
 end
 
+local function waitingForRaidCooldown()
+    local remaining = Cycle.cooldownRemaining(state.nextRaidAt, workspace:GetServerTimeNow())
+    if remaining <= 0 then return false end
+    state.status = "Raid cooldown · " .. Session.duration(remaining)
+    return true
+end
+
 local function completeRun(now)
     local snapshot = state.result
     if not snapshot or snapshot.status == "ongoing" then return false end
@@ -1356,6 +1434,7 @@ local function completeRun(now)
     end
     local action=Cycle.action(config,snapshot.status)
     if action=="retry" then
+        if waitingForRaidCooldown() then return true end
         local retry=Cycle.retryState(state.retryRequestedAt,now,state.retryFailed)
         if retry=="request" then
             Cycle.prepareRetry(state,read("Items"),now)
@@ -1495,6 +1574,7 @@ local function step(now)
         return
     end
     if mode ~= "overworld" then state.status = "Waiting for the current activity to finish"; return end
+    if waitingForRaidCooldown() then return end
     if buyKeyIfAvailable() then return end
     local plan, reason = selectRaid()
     if not plan then state.status = reason; return end
@@ -1526,7 +1606,7 @@ end
 
 function state.snapshot()
     local elapsed = os.clock() - session.startedAt
-    return { version=state.version, mobileSafe=mobileSafe, overlayError=state.overlayError, performanceError=state.performanceError, status = state.status, detail = state.detail, lastAction = state.lastAction, gameVisible = state.gameVisible, raidsCompleted = session.completed, rewards = table.clone(session.rewards), rates = Session.rates(session.rewards, elapsed), runtimeSeconds = elapsed, webhook = state.webhookStatus, performance=state.performanceNote, fpsCap=performance and performance.appliedFPS, stopped = state.stopped }
+    return { version=state.version, mobileSafe=mobileSafe, idleWarning=state.idleWarning, idleSeconds=idle.seconds, idleMethod=idle.method, raidCooldownSeconds=Cycle.cooldownRemaining(state.nextRaidAt,workspace:GetServerTimeNow()), overlayError=state.overlayError, performanceError=state.performanceError, status = state.status, detail = state.detail, lastAction = state.lastAction, gameVisible = state.gameVisible, raidsCompleted = session.completed, rewards = table.clone(session.rewards), rates = Session.rates(session.rewards, elapsed), runtimeSeconds = elapsed, webhook = state.webhookStatus, performance=state.performanceNote, fpsCap=performance and performance.appliedFPS, stopped = state.stopped }
 end
 task.spawn(function()
     local failures, nextOverlay, nextCheckpoint = 0, 0, 0

@@ -209,8 +209,9 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
             end
             local webhook = state.webhookStatus:lower()
             local problem = webhook:match("failed") or webhook:match("invalid") or webhook:match("unavailable") or webhook:match("unconfirmed") or webhook:match("full") or webhook:match("retry")
-            set(warning,"Visible",problem ~= nil or state.performanceNote~=nil)
-            set(warning,"Text",problem and state.webhookStatus or state.performanceNote or "")
+            local message = state.idleWarning or (problem and state.webhookStatus) or state.performanceNote
+            set(warning,"Visible",message ~= nil)
+            set(warning,"Text",message or "")
         end,
         destroy = function()
             if destroyed then return end

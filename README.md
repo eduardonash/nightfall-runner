@@ -62,6 +62,10 @@ Outside mobile safe mode, `FPSCap` defaults to 30 for unattended running. Set an
 
 `AbilitiesOnGuardBreak = true` requires `AutoAbilities = true` and waits until an enemy in the engaged target group has broken guard. It applies to regular enemies and bosses. Enemies without shields do not trigger abilities in this mode. Set it to `false` to use ready abilities normally.
 
+The runner shows the four-minute raid cooldown from the previous raid's start and waits before retrying or entering another raid. It keeps the cooldown deadline through automatic teleports. AutoRetry repeats the configured tier when the game permits it.
+
+Idle handling listens for Roblox's idle event independently of the overlay. On touch clients it tries a small virtual pointer movement, with a viewport input fallback. If idle time keeps increasing or neither input method is available, the overlay and console show a warning. A successful input call alone does not confirm that Roblox reset the idle timer.
+
 Requires an executor with `getgenv`, `loadstring`, game HTTP loading, `queue_on_teleport`, executor file support and the native game module environment. Webhooks require `request`, `http_request` or `syn.request`. Rendering and anti-AFK capabilities depend on the executor. The webhook URL is passed through the executor's private teleport queue. No webhook URL is embedded in the repository.
 
 ## Development

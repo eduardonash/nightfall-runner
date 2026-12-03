@@ -1,4 +1,19 @@
 local Cycle={}
+local RAID_COOLDOWN = 4 * 60
+
+function Cycle.cooldownUntil(snapshot, now)
+    local startedAt = snapshot.startedAtServerTime
+    if type(startedAt) ~= "number" or startedAt <= 0 then
+        local elapsed = snapshot.clearTimeSeconds
+        if type(elapsed) ~= "number" or elapsed <= 0 then return nil end
+        startedAt = now - elapsed
+    end
+    return startedAt + RAID_COOLDOWN
+end
+
+function Cycle.cooldownRemaining(untilTime, now)
+    return type(untilTime) == "number" and math.max(0, math.ceil(untilTime - now)) or 0
+end
 
 function Cycle.action(config,status)
     return config.AutoRetry and (status=="victory" or config.RaidTier~="Auto") and "retry" or "lobby"
