@@ -585,8 +585,11 @@ function Cycle.cooldownRemaining(untilTime, now)
     return type(untilTime) == "number" and math.max(0, math.ceil(untilTime - now)) or 0
 end
 
-function Cycle.action(config,status)
-    return config.AutoRetry and (status=="victory" or config.RaidTier~="Auto") and "retry" or "lobby"
+function Cycle.action(config, status, returningForRetry, estimatedRemaining)
+    if not config.AutoRetry or (status ~= "victory" and config.RaidTier == "Auto") then return "lobby" end
+    -- The results screen has no verified cooldown-ready field. Use the lobby's native ready state for short clears.
+    if returningForRetry or (estimatedRemaining or 0) > 0 then return "lobby_retry" end
+    return "retry"
 end
 
 function Cycle.retryState(requestedAt,now,failed)
@@ -613,6 +616,7 @@ function Cycle.reset(state,balances)
     state.retryRequestedAt,state.retryFailed,state.retryThread=nil,nil,nil
     state.returnThread=nil
     state.retryPromptClicked,state.retryConfirmed,state.nextRetryConfirmationAt=nil,nil,nil
+    state.cooldownReturn = nil
 end
 
 return Cycle
@@ -929,7 +933,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = config.MobileSafeMode and isTouch
-local state = { version="0.8.2", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.8.3", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -1033,6 +1037,7 @@ if saved then
     end
     state.raidName, state.tier, state.tierCeiling, state.winStreak = saved.raidName, saved.tier, saved.tierCeiling, saved.winStreak
     state.nextRaidAt = saved.nextRaidAt
+    state.lobbyRetry = saved.lobbyRetry
 end
 state.session = session
 checkpoint = function(active)
@@ -1042,7 +1047,7 @@ checkpoint = function(active)
         performance=performance and performance:checkpoint() or nil,
         completed=session.completed, rewards=session.rewards, seen=session.seen,
         raidName=state.raidName, tier=state.tier, tierCeiling=state.tierCeiling, winStreak=state.winStreak,
-        nextRaidAt=state.nextRaidAt,
+        nextRaidAt=state.nextRaidAt, lobbyRetry=state.lobbyRetry,
         delivery=delivery and delivery:checkpoint() or nil,
     }
     local ok = pcall(writefile,sessionFile,Http:JSONEncode(payload))
@@ -1235,6 +1240,19 @@ local function selectRaid()
     local pairsOffered = Party.challengesFor(access, F.peek(Offers.OfferedPairs))
     local weakest, fielded = currentRoster()
     if weakest == 0 then return nil, "Equip a champion before starting" end
+    local function eligibleChallenge(baseId, tier)
+        local plan, reason = Party.chooseChallenge(baseId, tier, context, standing, F.peek(Offers.OfferedPairs))
+        if not plan then return nil, text(reason) end
+        local block = Party.memberBlockReason("raid", plan.gamemodeData, { quests = context, clearedBosses = read("ClearedBosses"), fielded = fielded })
+        if block and block ~= "" then return nil, text(block) end
+        return plan
+    end
+    local retry = state.lobbyRetry
+    if retry and config.AutoRetry then
+        local plan = eligibleChallenge(retry.baseId, retry.tier)
+        if plan then return plan end
+        state.lobbyRetry = nil
+    end
     local desired = config.TargetRaid:lower():gsub("[%W_]", "")
     local maximum = Party.playableTier(access, standing)
     if config.RaidTier == "Auto" and state.tierCeiling then maximum = math.min(maximum, state.tierCeiling) end
@@ -1247,12 +1265,9 @@ local function selectRaid()
                 return Party.isTierPlayable(access, standing, candidate)
             end, config.RaidTier)
             if tier then
-                local plan, reason = Party.chooseChallenge(pair.baseId, tier, context, standing, F.peek(Offers.OfferedPairs))
-                if plan then
-                    local block = Party.memberBlockReason("raid", plan.gamemodeData, { quests = context, clearedBosses = read("ClearedBosses"), fielded = fielded })
-                    if block == "" or block == nil then return plan end
-                    refusal = text(block)
-                else refusal = text(reason) end
+                local plan, reason = eligibleChallenge(pair.baseId, tier)
+                if plan then return plan end
+                refusal = reason
             else
                 refusal = config.RaidTier == "Auto" and "Team levels are below the selected raid's eligible tiers"
                     or string.format("Tier %d is locked or unavailable for this raid", config.RaidTier)
@@ -1395,13 +1410,6 @@ local function fight(root)
     if used > 0 then note(string.format("Activated %d champion %s", used, used == 1 and "ability" or "abilities")) end
 end
 
-local function waitingForRaidCooldown()
-    local remaining = Cycle.cooldownRemaining(state.nextRaidAt, workspace:GetServerTimeNow())
-    if remaining <= 0 then return false end
-    state.status = "Raid cooldown · " .. Session.duration(remaining)
-    return true
-end
-
 local function completeRun(now)
     local snapshot = state.result
     if not snapshot or snapshot.status == "ongoing" then return false end
@@ -1432,9 +1440,15 @@ local function completeRun(now)
         state.status="Sending raid results and icons"
         return true
     end
-    local action=Cycle.action(config,snapshot.status)
+    local action = Cycle.action(config, snapshot.status, state.cooldownReturn,
+        Cycle.cooldownRemaining(state.nextRaidAt, workspace:GetServerTimeNow()))
+    if action == "lobby_retry" and not state.cooldownReturn then
+        local base, tier = Raid.parseActivityId(snapshot.activityId or F.peek(Globals.ActivityId) or "")
+        if base and type(tier) == "number" then state.lobbyRetry = {baseId = base.id, tier = tier} end
+        state.cooldownReturn = true
+        checkpoint(true)
+    end
     if action=="retry" then
-        if waitingForRaidCooldown() then return true end
         local retry=Cycle.retryState(state.retryRequestedAt,now,state.retryFailed)
         if retry=="request" then
             Cycle.prepareRetry(state,read("Items"),now)
@@ -1461,6 +1475,8 @@ local function completeRun(now)
         end
         if state.retryThread then pcall(task.cancel,state.retryThread);state.retryThread=nil end
         state.status="Retry did not start; returning to the world"
+    elseif action == "lobby_retry" then
+        state.status = "Returning to lobby for the game's ready check"
     else state.status="Returning to the world to select a raid" end
     if now >= (state.nextReturn or 0) then
         state.nextReturn=now+12
@@ -1482,6 +1498,7 @@ local function step(now)
     if mode ~= state.mode then
         state.mode = mode
         if mode == "raid" then
+            state.lobbyRetry = nil
             -- Keep the pre-departure snapshot across the raid teleport.
             resetRaidState(state.baseline or read("Items"))
             local base,tier=Raid.parseActivityId(F.peek(Globals.ActivityId) or "")
@@ -1574,7 +1591,6 @@ local function step(now)
         return
     end
     if mode ~= "overworld" then state.status = "Waiting for the current activity to finish"; return end
-    if waitingForRaidCooldown() then return end
     if buyKeyIfAvailable() then return end
     local plan, reason = selectRaid()
     if not plan then state.status = reason; return end
@@ -1589,6 +1605,7 @@ local function step(now)
     end
     if lobby.state ~= "selecting" then state.status = "Raid lobby is starting"; return end
     local ready = F.peek(Lobby.ReadyStatus)
+    if not ready then state.status = "Waiting for raid readiness"; return end
     if ready.why_not and ready.why_not ~= "" then state.status = text(ready.why_not); return end
     if now >= (state.departureAt or 0) then
         state.status = "Entering " .. state.raidName

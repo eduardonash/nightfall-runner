@@ -15,8 +15,11 @@ function Cycle.cooldownRemaining(untilTime, now)
     return type(untilTime) == "number" and math.max(0, math.ceil(untilTime - now)) or 0
 end
 
-function Cycle.action(config,status)
-    return config.AutoRetry and (status=="victory" or config.RaidTier~="Auto") and "retry" or "lobby"
+function Cycle.action(config, status, returningForRetry, estimatedRemaining)
+    if not config.AutoRetry or (status ~= "victory" and config.RaidTier == "Auto") then return "lobby" end
+    -- The results screen has no verified cooldown-ready field. Use the lobby's native ready state for short clears.
+    if returningForRetry or (estimatedRemaining or 0) > 0 then return "lobby_retry" end
+    return "retry"
 end
 
 function Cycle.retryState(requestedAt,now,failed)
@@ -43,6 +46,7 @@ function Cycle.reset(state,balances)
     state.retryRequestedAt,state.retryFailed,state.retryThread=nil,nil,nil
     state.returnThread=nil
     state.retryPromptClicked,state.retryConfirmed,state.nextRetryConfirmationAt=nil,nil,nil
+    state.cooldownReturn = nil
 end
 
 return Cycle
