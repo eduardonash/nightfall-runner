@@ -170,7 +170,7 @@ queue(resumeCode)
 local function read(key) return Data[key] and F.peek(Data[key]) end
 local function raidCooldown(snapshot, serverNow)
     local estimate = snapshot and state.cooldownRunId == snapshot.runId and state.nextRaidAt
-    return Cycle.raidCooldown(read("RaidCooldownEndsAt"), estimate, serverNow)
+    return Cycle.raidCooldown(read("RaidCooldownEndsAt"), estimate, serverNow, snapshot and snapshot.startedAtServerTime)
 end
 local function text(value)
     if type(value) == "table" then return Localize.PlayerText.show(value) end

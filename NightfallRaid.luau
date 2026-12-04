@@ -602,8 +602,11 @@ function Cycle.cooldownRemaining(untilTime, now)
     return type(untilTime) == "number" and math.max(0, math.ceil(untilTime - now)) or 0
 end
 
-function Cycle.raidCooldown(endsAt, estimatedEndsAt, serverNow)
-    if type(endsAt) == "number" and endsAt >= 0 and endsAt < math.huge then
+function Cycle.raidCooldown(endsAt, estimatedEndsAt, serverNow, startedAt)
+    -- The raid place can carry over the previous deadline until results arrive.
+    local earliest = type(estimatedEndsAt) == "number" and estimatedEndsAt - RAID_COOLDOWN or startedAt
+    if type(endsAt) == "number" and endsAt >= 0 and endsAt < math.huge
+        and (type(earliest) ~= "number" or endsAt >= earliest) then
         return Cycle.cooldownRemaining(endsAt, serverNow), false
     end
     return Cycle.cooldownRemaining(estimatedEndsAt, serverNow), true
@@ -1087,7 +1090,7 @@ queue(resumeCode)
 local function read(key) return Data[key] and F.peek(Data[key]) end
 local function raidCooldown(snapshot, serverNow)
     local estimate = snapshot and state.cooldownRunId == snapshot.runId and state.nextRaidAt
-    return Cycle.raidCooldown(read("RaidCooldownEndsAt"), estimate, serverNow)
+    return Cycle.raidCooldown(read("RaidCooldownEndsAt"), estimate, serverNow, snapshot and snapshot.startedAtServerTime)
 end
 local function text(value)
     if type(value) == "table" then return Localize.PlayerText.show(value) end
