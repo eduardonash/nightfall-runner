@@ -62,7 +62,7 @@ Outside mobile safe mode, `FPSCap` defaults to 30 for unattended running. Set an
 
 `AbilitiesOnGuardBreak = true` requires `AutoAbilities = true` and waits until an enemy in the engaged target group has broken guard. It applies to regular enemies and bosses. Enemies without shields do not trigger abilities in this mode. Set it to `false` to use ready abilities normally.
 
-With AutoRetry enabled, the runner waits on the results screen and uses the game's Retry option for the same raid and tier. The four-minute estimate starts from the runner's entry or retry request when available. If the retry fails or times out, the runner returns to the lobby and starts when the game reports it is ready.
+With AutoRetry enabled, the runner waits on the results screen and uses the game's Retry option for the same raid and tier. The countdown uses the game's replicated raid cooldown deadline. If that deadline is unavailable, the runner uses its four-minute estimate. If the retry fails or times out, the runner returns to the lobby and starts when the game reports it is ready.
 
 Idle handling listens for Roblox's idle event independently of the overlay. On touch clients it tries a small virtual pointer movement, with a viewport input fallback. If idle time keeps increasing or neither input method is available, the overlay and console show a warning. A successful input call alone does not confirm that Roblox reset the idle timer.
 

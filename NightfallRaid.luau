@@ -602,6 +602,13 @@ function Cycle.cooldownRemaining(untilTime, now)
     return type(untilTime) == "number" and math.max(0, math.ceil(untilTime - now)) or 0
 end
 
+function Cycle.raidCooldown(endsAt, estimatedEndsAt, serverNow)
+    if type(endsAt) == "number" and endsAt >= 0 and endsAt < math.huge then
+        return Cycle.cooldownRemaining(endsAt, serverNow), false
+    end
+    return Cycle.cooldownRemaining(estimatedEndsAt, serverNow), true
+end
+
 function Cycle.action(config, status)
     if not config.AutoRetry or (status ~= "victory" and config.RaidTier == "Auto") then return "lobby" end
     return "retry"
@@ -947,7 +954,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = config.MobileSafeMode and isTouch
-local state = { version="0.8.4", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.8.5", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -1078,6 +1085,10 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall
 ]],sessionFile,state.token,Http:JSONEncode(config),state.token)
 queue(resumeCode)
 local function read(key) return Data[key] and F.peek(Data[key]) end
+local function raidCooldown(snapshot, serverNow)
+    local estimate = snapshot and state.cooldownRunId == snapshot.runId and state.nextRaidAt
+    return Cycle.raidCooldown(read("RaidCooldownEndsAt"), estimate, serverNow)
+end
 local function text(value)
     if type(value) == "table" then return Localize.PlayerText.show(value) end
     return tostring(value or "Request refused")
@@ -1452,10 +1463,9 @@ local function completeRun(now)
         local retry=Cycle.retryState(state.retryRequestedAt,now,state.retryFailed)
         if retry=="request" then
             local serverNow = workspace:GetServerTimeNow()
-            local deadline = state.cooldownRunId == snapshot.runId and state.nextRaidAt
-            local remaining = Cycle.cooldownRemaining(deadline, serverNow)
+            local remaining, estimated = raidCooldown(snapshot, serverNow)
             if remaining > 0 then
-                state.status = "Waiting to retry · about " .. remaining .. "s"
+                state.status = "Waiting to retry · " .. (estimated and "about " or "") .. remaining .. "s"
                 return true
             end
             Cycle.prepareRetry(state,read("Items"),now)
@@ -1642,7 +1652,8 @@ end
 
 function state.snapshot()
     local elapsed = os.clock() - session.startedAt
-    return { version=state.version, mobileSafe=mobileSafe, idleWarning=state.idleWarning, idleSeconds=idle.seconds, idleMethod=idle.method, raidCooldownSeconds=Cycle.cooldownRemaining(state.nextRaidAt,workspace:GetServerTimeNow()), overlayError=state.overlayError, performanceError=state.performanceError, status = state.status, detail = state.detail, lastAction = state.lastAction, gameVisible = state.gameVisible, raidsCompleted = session.completed, rewards = table.clone(session.rewards), rates = Session.rates(session.rewards, elapsed), runtimeSeconds = elapsed, webhook = state.webhookStatus, performance=state.performanceNote, fpsCap=performance and performance.appliedFPS, stopped = state.stopped }
+    local cooldown = raidCooldown(state.result, workspace:GetServerTimeNow())
+    return { version=state.version, mobileSafe=mobileSafe, idleWarning=state.idleWarning, idleSeconds=idle.seconds, idleMethod=idle.method, raidCooldownSeconds=cooldown, overlayError=state.overlayError, performanceError=state.performanceError, status = state.status, detail = state.detail, lastAction = state.lastAction, gameVisible = state.gameVisible, raidsCompleted = session.completed, rewards = table.clone(session.rewards), rates = Session.rates(session.rewards, elapsed), runtimeSeconds = elapsed, webhook = state.webhookStatus, performance=state.performanceNote, fpsCap=performance and performance.appliedFPS, stopped = state.stopped }
 end
 task.spawn(function()
     local failures, nextOverlay, nextCheckpoint = 0, 0, 0

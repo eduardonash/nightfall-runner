@@ -32,6 +32,13 @@ function Cycle.cooldownRemaining(untilTime, now)
     return type(untilTime) == "number" and math.max(0, math.ceil(untilTime - now)) or 0
 end
 
+function Cycle.raidCooldown(endsAt, estimatedEndsAt, serverNow)
+    if type(endsAt) == "number" and endsAt >= 0 and endsAt < math.huge then
+        return Cycle.cooldownRemaining(endsAt, serverNow), false
+    end
+    return Cycle.cooldownRemaining(estimatedEndsAt, serverNow), true
+end
+
 function Cycle.action(config, status)
     if not config.AutoRetry or (status ~= "victory" and config.RaidTier == "Auto") then return "lobby" end
     return "retry"
