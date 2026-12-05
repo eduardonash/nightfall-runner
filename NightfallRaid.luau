@@ -1414,6 +1414,7 @@ local function collectChest(root)
     return false
 end
 
+local lastFarmPack, lastFarmRoot
 local function fight(root, farmWorld)
     local playerEntity
     for id, owner in world:query(C.Player) do if owner == player then playerEntity = id; break end end
@@ -1433,14 +1434,22 @@ local function fight(root, farmWorld)
         end
     end
     state.detail = state.detail .. string.format(" · Enemy groups %d", enemyPacks)
-    if not best then state.status = farmWorld and "Waiting for nearby enemy groups" or "Waiting for the next enemy wave"; return end
-    state.status = farmWorld and "Farming the nearest enemy group" or boss and "Clearing raid boss" or "Clearing raid enemies"
-    if farmWorld and distance > attackRange then
-        player.Character:FindFirstChildOfClass("Humanoid"):MoveTo(best.position)
+    if not best then
+        if farmWorld then lastFarmPack, lastFarmRoot = nil, nil end
+        state.status = farmWorld and "Waiting for nearby enemy groups" or "Waiting for the next enemy wave"
         return
-    elseif not farmWorld and distance > 12 then
+    end
+    state.status = farmWorld and "Farming the nearest enemy group" or boss and "Clearing raid boss" or "Clearing raid enemies"
+    local shouldTeleport
+    if farmWorld then
+        shouldTeleport = best.pack ~= lastFarmPack or root ~= lastFarmRoot or distance > attackRange
+    else
+        shouldTeleport = distance > 12
+    end
+    if shouldTeleport then
         local destination = best.position + Vector3.new(0, 3, 8)
         player.Character:PivotTo(CFrame.lookAt(destination, best.position))
+        if farmWorld then lastFarmPack, lastFarmRoot = best.pack, root end
         root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
         distance = (best.position - root.Position).Magnitude
     end
@@ -1689,6 +1698,7 @@ local function step(now)
     if waiting > 0 then farmBetweenRaids(root, now, waiting); return end
     if state.farmingWhileCapped then
         state.farmingWhileCapped = nil
+        lastFarmPack, lastFarmRoot = nil, nil
         humanoid:MoveTo(root.Position)
         Network.RetreatUnits:FireServer()
     end
