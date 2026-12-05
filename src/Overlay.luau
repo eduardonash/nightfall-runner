@@ -74,7 +74,7 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
     local status = label(body, "Status", "Initializing", 0, 98, 680, 48, 24, colors.green)
     local progress = label(body, "Progress", "", 0, 158, 680, 28, 20, colors.purple)
     local completed = label(body, "Completed", "✓  Raids completed 0", 0, 216, 680, 32, 23, colors.green)
-    label(body, "RewardHeading", "Session rewards · approximate gains/hour", 0, 266, 680, 26, 18, colors.muted)
+    local rewardHeading = label(body, "RewardHeading", "Raid rewards · approximate gains/hour", 0, 266, 680, 26, 18, colors.muted)
 
     local scroll = Instance.new("ScrollingFrame")
     scroll.Name = "RewardRows"
@@ -206,10 +206,15 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
                 if not rewardRows[key] then addReward(key, index + 3) end
                 set(rewardRows[key].row,"LayoutOrder",index+3)
             end
+            local farming = state.farmingWhileCapped and session.farmRewards
+            set(rewardHeading, "Text", farming and "Refill farming · approximate currency gains/hour" or "Raid rewards · approximate gains/hour")
             local rates = ratesFor(session.rewards, os.clock() - session.startedAt)
+            local farmRates = farming and ratesFor(farming, session.farmSeconds)
             for key, widgets in pairs(rewardRows) do
-                set(widgets.value,"Text",amount(session.rewards[key] or 0))
-                set(widgets.rate,"Text","~ " .. amount(rates[key] or 0) .. "/h")
+                local showFarmCurrency = farming and primary[key]
+                set(widgets.row, "Visible", not farming or primary[key] ~= nil)
+                set(widgets.value,"Text",amount((showFarmCurrency and farming or session.rewards)[key] or 0))
+                set(widgets.rate,"Text","~ " .. amount((showFarmCurrency and farmRates or rates)[key] or 0) .. "/h")
             end
             local webhook = state.webhookStatus:lower()
             local problem = webhook:match("failed") or webhook:match("invalid") or webhook:match("unavailable") or webhook:match("unconfirmed") or webhook:match("full") or webhook:match("retry")

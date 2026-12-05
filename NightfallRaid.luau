@@ -2,6 +2,7 @@
 local embedded = {}
 embedded.Session = function()
 local Session = {}
+local farmCurrencies = { "gold", "gems", "raid_medal" }
 
 function Session.rates(rewards, elapsedSeconds)
     local result = {}
@@ -43,7 +44,29 @@ function Session.selectTier(baseId, maximum, weakestLevel, enemyLevel, playable,
 end
 
 function Session.new(now)
-    local self = { startedAt = now, completed = 0, rewards = {}, seen = {} }
+    local self = { startedAt = now, completed = 0, rewards = {}, seen = {}, farmRewards = {}, farmSeconds = 0 }
+
+    function self:trackFarmCurrencies(items, now)
+        local previous = self.farmBalances
+        local current = {}
+        for _, id in ipairs(farmCurrencies) do
+            local balance = items[id] or 0
+            if type(balance) == "number" then
+                current[id] = balance
+                local before = previous and previous[id]
+                if before and balance > before then
+                    local key = "item/" .. id
+                    self.farmRewards[key] = (self.farmRewards[key] or 0) + balance - before
+                end
+            end
+        end
+        if self.farmSampleAt then self.farmSeconds += math.max(0, now - self.farmSampleAt) end
+        self.farmBalances, self.farmSampleAt = current, now
+    end
+
+    function self:stopFarmTracking()
+        self.farmBalances, self.farmSampleAt = nil, nil
+    end
 
     function self:record(snapshot, now, serverNow, observed)
         if snapshot.gamemodeId ~= "raid" or snapshot.status ~= "victory" or snapshot.runId == nil then return nil end
@@ -159,7 +182,7 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
     local status = label(body, "Status", "Initializing", 0, 98, 680, 48, 24, colors.green)
     local progress = label(body, "Progress", "", 0, 158, 680, 28, 20, colors.purple)
     local completed = label(body, "Completed", "✓  Raids completed 0", 0, 216, 680, 32, 23, colors.green)
-    label(body, "RewardHeading", "Session rewards · approximate gains/hour", 0, 266, 680, 26, 18, colors.muted)
+    local rewardHeading = label(body, "RewardHeading", "Raid rewards · approximate gains/hour", 0, 266, 680, 26, 18, colors.muted)
 
     local scroll = Instance.new("ScrollingFrame")
     scroll.Name = "RewardRows"
@@ -291,10 +314,15 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
                 if not rewardRows[key] then addReward(key, index + 3) end
                 set(rewardRows[key].row,"LayoutOrder",index+3)
             end
+            local farming = state.farmingWhileCapped and session.farmRewards
+            set(rewardHeading, "Text", farming and "Refill farming · approximate currency gains/hour" or "Raid rewards · approximate gains/hour")
             local rates = ratesFor(session.rewards, os.clock() - session.startedAt)
+            local farmRates = farming and ratesFor(farming, session.farmSeconds)
             for key, widgets in pairs(rewardRows) do
-                set(widgets.value,"Text",amount(session.rewards[key] or 0))
-                set(widgets.rate,"Text","~ " .. amount(rates[key] or 0) .. "/h")
+                local showFarmCurrency = farming and primary[key]
+                set(widgets.row, "Visible", not farming or primary[key] ~= nil)
+                set(widgets.value,"Text",amount((showFarmCurrency and farming or session.rewards)[key] or 0))
+                set(widgets.rate,"Text","~ " .. amount((showFarmCurrency and farmRates or rates)[key] or 0) .. "/h")
             end
             local webhook = state.webhookStatus:lower()
             local problem = webhook:match("failed") or webhook:match("invalid") or webhook:match("unavailable") or webhook:match("unconfirmed") or webhook:match("full") or webhook:match("retry")
@@ -983,11 +1011,19 @@ environment.NightfallRunner = state
 local connections = {}
 local renderDisabled, overlay, performance = false, nil, nil
 local checkpoint
+local heldFarmRoot
+local function releaseFarmPosition()
+    if heldFarmRoot then
+        heldFarmRoot.Anchored = false
+        heldFarmRoot = nil
+    end
+end
 local RunService = game:GetService("RunService")
 function state.stop(reason)
     if state.stopped then return end
     state.stopped = true
     state.status = reason or "Stopped"
+    releaseFarmPosition()
     if checkpoint then checkpoint(false) end
     for _, connection in ipairs(connections) do connection:Disconnect() end
     if state.retryThread then pcall(task.cancel,state.retryThread) end
@@ -1074,6 +1110,7 @@ local session = Session.new(os.clock() - (saved and saved.elapsed or 0) - (saved
 state.token = saved and saved.token or Http:GenerateGUID(false)
 if saved then
     session.completed, session.seen = saved.completed or 0, saved.seen or {}
+    session.farmRewards, session.farmSeconds = saved.farmRewards or {}, saved.farmSeconds or 0
     if saved.accountingVersion == 2 then
         session.rewards = saved.rewards or {}
         state.baseline = saved.baseline
@@ -1091,6 +1128,7 @@ checkpoint = function(active)
         accountingVersion=2, baseline=state.baseline, visuals=state.visuals,
         performance=performance and performance:checkpoint() or nil,
         completed=session.completed, rewards=session.rewards, seen=session.seen,
+        farmRewards=session.farmRewards, farmSeconds=session.farmSeconds,
         raidName=state.raidName, tier=state.tier, tierCeiling=state.tierCeiling, winStreak=state.winStreak,
         nextRaidAt=state.nextRaidAt, cooldownRunId=state.cooldownRunId, pendingRaidStart=state.pendingRaidStart,
         delivery=delivery and delivery:checkpoint() or nil,
@@ -1202,7 +1240,11 @@ applyView(visuals and visuals.disableRendering == true or not visuals and config
     visuals and visuals.blackScreen == true or not visuals and config.BlackScreenOverlay)
 local function connect(signal, callback) table.insert(connections, signal:Connect(callback)) end
 connect(player.OnTeleport,function(teleportState)
-    if teleportState==Enum.TeleportState.Started then note("Teleport started; saving session"); checkpoint(true) end
+    if teleportState==Enum.TeleportState.Started then
+        releaseFarmPosition()
+        note("Teleport started; saving session")
+        checkpoint(true)
+    end
 end)
 local virtualInput
 local function movePointer()
@@ -1442,15 +1484,20 @@ local function fight(root, farmWorld)
     state.status = farmWorld and "Farming the nearest enemy group" or boss and "Clearing raid boss" or "Clearing raid enemies"
     local shouldTeleport
     if farmWorld then
-        shouldTeleport = best.pack ~= lastFarmPack or root ~= lastFarmRoot or distance > attackRange
+        shouldTeleport = best.pack ~= lastFarmPack or root ~= lastFarmRoot or not root.Anchored or distance > attackRange
     else
         shouldTeleport = distance > 12
     end
     if shouldTeleport then
         local character = player.Character
         if farmWorld then
+            if heldFarmRoot ~= root then releaseFarmPosition() end
             local destination = best.position - Vector3.new(0, 3, 0)
             character:PivotTo(CFrame.new(destination) * character:GetPivot().Rotation)
+            if not root.Anchored then
+                root.Anchored = true
+                heldFarmRoot = root
+            end
         else
             local destination = best.position + Vector3.new(0, 3, 8)
             character:PivotTo(CFrame.lookAt(destination, best.position))
@@ -1489,15 +1536,23 @@ if farmPreference ~= "" and farmPreference ~= "off" and farmPreference ~= "curre
     end
 end
 
-local function farmBetweenRaids(root, now, seconds)
+local function stopRefillFarming()
+    releaseFarmPosition()
+    session:stopFarmTracking()
+    state.farmingWhileCapped = nil
+    lastFarmPack, lastFarmRoot = nil, nil
+end
+
+local function farmBetweenRaids(root, now, seconds, items)
     local current = player:GetAttribute("OverworldWorldId")
     local target = farmDestination or (farmPreference == "current" and current)
     state.detail = "Raid allowance refills in " .. Session.duration(seconds)
     state.raidCapDisplay = state.detail
-    if farmPreference == "off" or farmPreference == "" then state.status = "Raid win cap reached"; return end
-    if not target or not Overworld.isWorldReleased(target) then state.status = "Choose a farm world outside Champion City"; return end
-    if not Overworld.isWorldUnlocked(read("ClearedBosses"), target) then state.status = "Farm world is locked"; return end
+    if farmPreference == "off" or farmPreference == "" then stopRefillFarming(); state.status = "Raid win cap reached"; return end
+    if not target or not Overworld.isWorldReleased(target) then stopRefillFarming(); state.status = "Choose a farm world outside Champion City"; return end
+    if not Overworld.isWorldUnlocked(read("ClearedBosses"), target) then stopRefillFarming(); state.status = "Farm world is locked"; return end
     if current ~= target then
+        stopRefillFarming()
         state.status = "Traveling to " .. Overworld.getAreaName(target)
         if now >= (state.nextFarmTravel or 0) then
             state.nextFarmTravel = now + 12
@@ -1506,6 +1561,7 @@ local function farmBetweenRaids(root, now, seconds)
         return
     end
     state.farmingWhileCapped = true
+    session:trackFarmCurrencies(items, now)
     state.detail = Overworld.getAreaName(target) .. " · " .. state.detail
     fight(root, target)
 end
@@ -1598,8 +1654,14 @@ end
 
 local function step(now)
     local mode = F.peek(Globals.GamemodeId)
+    local transitioning = F.peek(Transition.Active)
     state.raidCapDisplay = nil
-    if F.peek(DataService.Status) ~= "ready" or type(read("Items")) ~= "table" then
+    local items = read("Items")
+    if state.farmingWhileCapped and (mode ~= "overworld" or transitioning) then
+        stopRefillFarming()
+    end
+    if F.peek(DataService.Status) ~= "ready" or type(items) ~= "table" then
+        session:stopFarmTracking()
         state.status = "Waiting for player data"
         state.detail = "Loading inventory before tracking rewards or entering raids"
         return
@@ -1651,7 +1713,7 @@ local function step(now)
         state.progress = nil
         state.detail = "Checking offered raids, team levels and entry requirements"
     end
-    if F.peek(Transition.Active) then state.status = "Waiting for raid transition"; return end
+    if transitioning then state.status = "Waiting for raid transition"; return end
     if state.busy then
         if now - state.actionAt > 15 then state.status = "Waiting for the server response" end
         return
@@ -1660,7 +1722,12 @@ local function step(now)
     local character = player.Character
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
     local root = character and character:FindFirstChild("HumanoidRootPart")
-    if not humanoid or humanoid.Health <= 0 or not root then state.status = "Waiting for respawn"; return end
+    if not humanoid or humanoid.Health <= 0 or not root then
+        releaseFarmPosition()
+        session:stopFarmTracking()
+        state.status = "Waiting for respawn"
+        return
+    end
     if mode == "raid" then
         if collectChest(root) then return end
         if completeRun(now) then return end
@@ -1701,11 +1768,10 @@ local function step(now)
     end
     if mode ~= "overworld" then state.status = "Waiting for the current activity to finish"; return end
     local waiting = raidCapRemaining(workspace:GetServerTimeNow())
-    if waiting > 0 then farmBetweenRaids(root, now, waiting); return end
+    if waiting > 0 then farmBetweenRaids(root, now, waiting, items); return end
     if state.farmingWhileCapped then
-        state.farmingWhileCapped = nil
-        lastFarmPack, lastFarmRoot = nil, nil
-        humanoid:MoveTo(root.Position)
+        session:trackFarmCurrencies(items, now)
+        stopRefillFarming()
         Network.RetreatUnits:FireServer()
     end
     if buyKeyIfAvailable() then return end
@@ -1771,6 +1837,8 @@ task.spawn(function()
         if now >= state.nextAction then
             local ok, message = xpcall(function() step(now) end, debug.traceback)
             if ok then failures = 0 else
+                releaseFarmPosition()
+                session:stopFarmTracking()
                 failures += 1
                 state.status = "Recovering from an error"
                 state.lastError = tostring(message)

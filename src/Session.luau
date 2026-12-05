@@ -1,4 +1,5 @@
 local Session = {}
+local farmCurrencies = { "gold", "gems", "raid_medal" }
 
 function Session.rates(rewards, elapsedSeconds)
     local result = {}
@@ -40,7 +41,29 @@ function Session.selectTier(baseId, maximum, weakestLevel, enemyLevel, playable,
 end
 
 function Session.new(now)
-    local self = { startedAt = now, completed = 0, rewards = {}, seen = {} }
+    local self = { startedAt = now, completed = 0, rewards = {}, seen = {}, farmRewards = {}, farmSeconds = 0 }
+
+    function self:trackFarmCurrencies(items, now)
+        local previous = self.farmBalances
+        local current = {}
+        for _, id in ipairs(farmCurrencies) do
+            local balance = items[id] or 0
+            if type(balance) == "number" then
+                current[id] = balance
+                local before = previous and previous[id]
+                if before and balance > before then
+                    local key = "item/" .. id
+                    self.farmRewards[key] = (self.farmRewards[key] or 0) + balance - before
+                end
+            end
+        end
+        if self.farmSampleAt then self.farmSeconds += math.max(0, now - self.farmSampleAt) end
+        self.farmBalances, self.farmSampleAt = current, now
+    end
+
+    function self:stopFarmTracking()
+        self.farmBalances, self.farmSampleAt = nil, nil
+    end
 
     function self:record(snapshot, now, serverNow, observed)
         if snapshot.gamemodeId ~= "raid" or snapshot.status ~= "victory" or snapshot.runId == nil then return nil end

@@ -34,6 +34,13 @@ raidTotals:record({ runId="one", gamemodeId="raid", status="victory", rewards={{
 raidTotals:record({ runId="two", gamemodeId="raid", status="victory", rewards={{ kind="Item", itemId="gold", amount=500 }} }, 120, 220,
     Session.inventoryGains({gold=601000}, {gold=601500}))
 assert(raidTotals.completed == 2 and raidTotals.rewards["item/gold"] == 1500 and raidTotals.rewards["item/gems"] == nil)
+raidTotals:trackFarmCurrencies({ gold = 100, gems = 4, raid_medal = 8 }, 200)
+raidTotals:trackFarmCurrencies({ gold = 115, gems = 2, raid_medal = 11 }, 202)
+raidTotals:stopFarmTracking()
+raidTotals:trackFarmCurrencies({ gold = 500, gems = 2, raid_medal = 11 }, 400)
+raidTotals:trackFarmCurrencies({ gold = 503, gems = 3, raid_medal = 11 }, 405)
+assert(raidTotals.farmRewards["item/gold"] == 18 and raidTotals.farmRewards["item/gems"] == 1 and raidTotals.farmRewards["item/raid_medal"] == 3)
+assert(raidTotals.farmSeconds == 7 and raidTotals.rewards["item/gold"] == 1500)
 assert(Session.selectTier("raid", 5, 10, level, function(tier) return tier <= 5 end, 4) == 4)
 assert(Session.selectTier("raid", 5, 99, level, function(tier) return tier <= 5 end, 6) == nil)
 assert(Session.selectTier("raid", 5, 10, level, function(tier) return tier >= 0 end, 0) == 0)
