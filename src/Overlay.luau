@@ -170,6 +170,7 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
     corner.CornerRadius = UDim.new(0, 8)
     corner.Parent = button
     local connection = button.Activated:Connect(toggle)
+    local showPrivateServerLink
     if invite then
         local function inviteButton(parent, name, text, x, y, width)
             local control = Instance.new("TextButton")
@@ -216,6 +217,10 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
         local copy = inviteButton(panel, "CopyInvite", "Copy join link", 118, 54, 130)
         local message = label(panel, "InviteStatus", initialMessage, 10, 91, 0, 38, 13, colors.muted)
         message.Size = UDim2.new(1, -20, 0, 38)
+        showPrivateServerLink = function(_, text)
+            panel.Visible = true
+            message.Text = text
+        end
         open.Activated:Connect(function() panel.Visible = not panel.Visible end)
         save.Activated:Connect(function()
             local link, statusText = invite.save(input.Text)
@@ -227,6 +232,7 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
     gui.Parent = player:WaitForChild("PlayerGui")
 
     return {
+        showPrivateServerLink = showPrivateServerLink,
         isVisible = function()
             return not destroyed and gui.Parent~=nil and gui.Enabled and background.Visible
         end,

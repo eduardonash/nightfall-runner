@@ -9,7 +9,7 @@ local supplied = environment.Config or {}
 assert(type(supplied) == "table", "Config must be a table")
 local defaults = {
     Enabled = true, TargetRaid = "Auto", RaidTier = "Auto", FarmWhileCapped = "Off",
-    AutoRetry = true, BoostFPS = true, FPSCap = 30, MobileSafeMode = true,
+    AutoRetry = true, OneRaidPrivateServerTest = false, BoostFPS = true, FPSCap = 30, MobileSafeMode = true,
     AutoAbilities = true,
     AbilitiesOnGuardBreak = false,
     CollectRaidChests = true, UseChestKeys = true, PreferredCard = "Auto",
@@ -154,6 +154,7 @@ if saved then
     state.raidName, state.tier, state.tierCeiling, state.winStreak = saved.raidName, saved.tier, saved.tierCeiling, saved.winStreak
     state.nextRaidAt, state.cooldownRunId = saved.nextRaidAt, saved.cooldownRunId
     state.pendingRaidStart = saved.pendingRaidStart
+    state.oneRaidEntered = saved.oneRaidEntered == true
 end
 state.session = session
 checkpoint = function(active)
@@ -165,6 +166,7 @@ checkpoint = function(active)
         farmRewards=session.farmRewards, farmSeconds=session.farmSeconds,
         raidName=state.raidName, tier=state.tier, tierCeiling=state.tierCeiling, winStreak=state.winStreak,
         nextRaidAt=state.nextRaidAt, cooldownRunId=state.cooldownRunId, pendingRaidStart=state.pendingRaidStart,
+        oneRaidEntered=state.oneRaidEntered,
         delivery=delivery and delivery:checkpoint() or nil,
     }
     local ok = pcall(writefile,sessionFile,Http:JSONEncode(payload))
@@ -702,7 +704,11 @@ local function completeRun(now)
         if state.retryThread then pcall(task.cancel,state.retryThread);state.retryThread=nil end
         state.pendingRaidStart = nil
         state.status="Retry did not start; returning to the world"
-    else state.status = capRemaining > 0 and "Raid win cap reached · returning to the world" or "Returning to the world to select a raid" end
+    elseif config.OneRaidPrivateServerTest then
+        state.status = "One raid test · returning to the world"
+    else
+        state.status = capRemaining > 0 and "Raid win cap reached · returning to the world" or "Returning to the world to select a raid"
+    end
     if now >= (state.nextReturn or 0) then
         state.nextReturn=now+12
         state.returnThread=task.spawn(function()
@@ -720,6 +726,21 @@ local function step(now)
     local items = read("Items")
     if state.farmingWhileCapped and (mode ~= "overworld" or transitioning) then
         stopRefillFarming()
+    end
+    if config.OneRaidPrivateServerTest then
+        if mode == "raid" and not state.oneRaidEntered then
+            state.oneRaidEntered = true
+            checkpoint(true)
+        elseif mode == "overworld" and state.oneRaidEntered then
+            state.status = "One raid test finished"
+            state.detail = "Open your saved Roblox invite to rejoin the private server."
+            if not state.privateServerPrompted and not transitioning then
+                state.privateServerPrompted = true
+                if overlay then overlay:showPrivateServerLink("Copy the saved link and open it in your browser to rejoin.") end
+                warn("Nightfall one raid test finished. Rejoin using your Roblox private server invite.")
+            end
+            return
+        end
     end
     if F.peek(DataService.Status) ~= "ready" or type(items) ~= "table" then
         session:stopFarmTracking()
@@ -829,7 +850,15 @@ local function step(now)
     end
     if mode ~= "overworld" then state.status = "Waiting for the current activity to finish"; return end
     local waiting = raidCapRemaining(workspace:GetServerTimeNow())
-    if waiting > 0 then farmBetweenRaids(root, now, waiting, items); return end
+    if waiting > 0 then
+        if config.OneRaidPrivateServerTest then
+            state.status = "One raid test · waiting for the raid allowance"
+            state.raidCapDisplay = "Raid allowance refills in " .. Session.duration(waiting)
+        else
+            farmBetweenRaids(root, now, waiting, items)
+        end
+        return
+    end
     if state.farmingWhileCapped then
         session:trackFarmCurrencies(items, now)
         stopRefillFarming()
