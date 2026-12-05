@@ -63,7 +63,7 @@ Outside mobile safe mode, `FPSCap` defaults to 30 for unattended running. Set an
 
 Open **Private server link** in the overlay to save a Roblox `/share?code=…` or `/games/…?privateServerLinkCode=…` invite locally for the current account. **Copy join link** copies the invite for opening in your browser through Roblox's join flow. Save an empty field to clear the stored invite.
 
-To test the return flow without continuously running raids, use [one-raid-private-server-test.luau](one-raid-private-server-test.luau). It runs at most one raid in the session, returns to the overworld after a win or loss, then pauses with the saved link panel open. Use **Copy join link** to rejoin through Roblox. Running the normal loader starts a regular session again.
+To test automatic rejoin on Windows, save an invite in the overlay, then start [watch-private-server-rejoin.ps1](watch-private-server-rejoin.ps1) with `-Workspace` set to the executor folder containing `nightfall-private-server-*.txt`. Leave PowerShell open and run [one-raid-private-server-test.luau](one-raid-private-server-test.luau). After one raid it returns to the overworld, pauses, and signals the helper to open the saved invite once. Legacy game URLs launch Roblox directly when possible. Share URLs open through Roblox in your default browser, which may prompt you to open the app. Running the normal loader starts a regular session again.
 
 `AbilitiesOnGuardBreak = true` requires `AutoAbilities = true` and waits until an enemy in the engaged target group has broken guard. It applies to regular enemies and bosses. Enemies without shields do not trigger abilities in this mode. Set it to `false` to use ready abilities normally.
 

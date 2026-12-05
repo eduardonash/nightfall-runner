@@ -733,11 +733,20 @@ local function step(now)
             checkpoint(true)
         elseif mode == "overworld" and state.oneRaidEntered then
             state.status = "One raid test finished"
-            state.detail = "Open your saved Roblox invite to rejoin the private server."
+            state.detail = state.privateServerRejoinStatus or "Preparing the private server rejoin request."
             if not state.privateServerPrompted and not transitioning then
                 state.privateServerPrompted = true
-                if overlay then overlay:showPrivateServerLink("Copy the saved link and open it in your browser to rejoin.") end
-                warn("Nightfall one raid test finished. Rejoin using your Roblox private server invite.")
+                local link = invite.load()
+                if link == "" then
+                    state.privateServerRejoinStatus = "Save your private server invite before running the test."
+                elseif pcall(writefile, "nightfall-private-server-rejoin.txt", tostring(player.UserId)) then
+                    state.privateServerRejoinStatus = "Rejoin requested. The Windows helper will open your saved invite."
+                else
+                    state.privateServerRejoinStatus = "Could not write the rejoin request. You can copy the invite here."
+                end
+                state.detail = state.privateServerRejoinStatus
+                if overlay then overlay:showPrivateServerLink(state.detail) end
+                warn("Nightfall one raid test finished. " .. state.detail)
             end
             return
         end
