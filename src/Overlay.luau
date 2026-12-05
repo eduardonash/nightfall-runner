@@ -11,7 +11,7 @@ local function amount(value)
     return string.format("%.0f", value):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
 end
 
-function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
+function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
     local destroyed=false
     local function set(object,property,value)
         if object[property]~=value then object[property]=value end
@@ -170,6 +170,60 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
     corner.CornerRadius = UDim.new(0, 8)
     corner.Parent = button
     local connection = button.Activated:Connect(toggle)
+    if invite then
+        local function inviteButton(parent, name, text, x, y, width)
+            local control = Instance.new("TextButton")
+            control.Name = name
+            control.Position = UDim2.fromOffset(x, y)
+            control.Size = UDim2.fromOffset(width, 32)
+            control.BackgroundColor3 = Color3.fromRGB(28, 31, 38)
+            control.TextColor3 = colors.white
+            control.Font = Enum.Font.GothamMedium
+            control.TextSize = 14
+            control.Text = text
+            control.Parent = parent
+            return control
+        end
+
+        local open = inviteButton(gui, "PrivateServer", "Private server link", 0, 102, 240)
+        open.AnchorPoint = Vector2.new(1, 0)
+        open.Position = UDim2.new(1, -20, 0, 102)
+        local panel = frame(gui, "PrivateServerPanel", 0, 0, 0, 0)
+        panel.AnchorPoint = Vector2.new(1, 0)
+        panel.Position = UDim2.new(1, -20, 0, 142)
+        panel.Size = UDim2.new(1, -40, 0, 134)
+        panel.BackgroundTransparency = 0
+        panel.BackgroundColor3 = Color3.fromRGB(16, 19, 24)
+        panel.Visible = false
+        local bounds = Instance.new("UISizeConstraint")
+        bounds.MaxSize = Vector2.new(360, 134)
+        bounds.Parent = panel
+
+        local initialLink, initialMessage = invite.load()
+        local input = Instance.new("TextBox")
+        input.Name = "InviteLink"
+        input.Position = UDim2.fromOffset(10, 10)
+        input.Size = UDim2.new(1, -20, 0, 36)
+        input.BackgroundColor3 = Color3.fromRGB(28, 31, 38)
+        input.TextColor3 = colors.white
+        input.TextXAlignment = Enum.TextXAlignment.Left
+        input.TextSize = 14
+        input.ClearTextOnFocus = false
+        input.PlaceholderText = "Paste a Roblox private server invite"
+        input.Text = initialLink
+        input.Parent = panel
+        local save = inviteButton(panel, "SaveInvite", "Save link", 10, 54, 100)
+        local copy = inviteButton(panel, "CopyInvite", "Copy join link", 118, 54, 130)
+        local message = label(panel, "InviteStatus", initialMessage, 10, 91, 0, 38, 13, colors.muted)
+        message.Size = UDim2.new(1, -20, 0, 38)
+        open.Activated:Connect(function() panel.Visible = not panel.Visible end)
+        save.Activated:Connect(function()
+            local link, statusText = invite.save(input.Text)
+            if link then input.Text = link end
+            message.Text = statusText
+        end)
+        copy.Activated:Connect(function() message.Text = invite.copy(input.Text) end)
+    end
     gui.Parent = player:WaitForChild("PlayerGui")
 
     return {

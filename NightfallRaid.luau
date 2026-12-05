@@ -119,7 +119,7 @@ local function amount(value)
     return string.format("%.0f", value):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
 end
 
-function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
+function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
     local destroyed=false
     local function set(object,property,value)
         if object[property]~=value then object[property]=value end
@@ -278,6 +278,60 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
     corner.CornerRadius = UDim.new(0, 8)
     corner.Parent = button
     local connection = button.Activated:Connect(toggle)
+    if invite then
+        local function inviteButton(parent, name, text, x, y, width)
+            local control = Instance.new("TextButton")
+            control.Name = name
+            control.Position = UDim2.fromOffset(x, y)
+            control.Size = UDim2.fromOffset(width, 32)
+            control.BackgroundColor3 = Color3.fromRGB(28, 31, 38)
+            control.TextColor3 = colors.white
+            control.Font = Enum.Font.GothamMedium
+            control.TextSize = 14
+            control.Text = text
+            control.Parent = parent
+            return control
+        end
+
+        local open = inviteButton(gui, "PrivateServer", "Private server link", 0, 102, 240)
+        open.AnchorPoint = Vector2.new(1, 0)
+        open.Position = UDim2.new(1, -20, 0, 102)
+        local panel = frame(gui, "PrivateServerPanel", 0, 0, 0, 0)
+        panel.AnchorPoint = Vector2.new(1, 0)
+        panel.Position = UDim2.new(1, -20, 0, 142)
+        panel.Size = UDim2.new(1, -40, 0, 134)
+        panel.BackgroundTransparency = 0
+        panel.BackgroundColor3 = Color3.fromRGB(16, 19, 24)
+        panel.Visible = false
+        local bounds = Instance.new("UISizeConstraint")
+        bounds.MaxSize = Vector2.new(360, 134)
+        bounds.Parent = panel
+
+        local initialLink, initialMessage = invite.load()
+        local input = Instance.new("TextBox")
+        input.Name = "InviteLink"
+        input.Position = UDim2.fromOffset(10, 10)
+        input.Size = UDim2.new(1, -20, 0, 36)
+        input.BackgroundColor3 = Color3.fromRGB(28, 31, 38)
+        input.TextColor3 = colors.white
+        input.TextXAlignment = Enum.TextXAlignment.Left
+        input.TextSize = 14
+        input.ClearTextOnFocus = false
+        input.PlaceholderText = "Paste a Roblox private server invite"
+        input.Text = initialLink
+        input.Parent = panel
+        local save = inviteButton(panel, "SaveInvite", "Save link", 10, 54, 100)
+        local copy = inviteButton(panel, "CopyInvite", "Copy join link", 118, 54, 130)
+        local message = label(panel, "InviteStatus", initialMessage, 10, 91, 0, 38, 13, colors.muted)
+        message.Size = UDim2.new(1, -20, 0, 38)
+        open.Activated:Connect(function() panel.Visible = not panel.Visible end)
+        save.Activated:Connect(function()
+            local link, statusText = invite.save(input.Text)
+            if link then input.Text = link end
+            message.Text = statusText
+        end)
+        copy.Activated:Connect(function() message.Text = invite.copy(input.Text) end)
+    end
     gui.Parent = player:WaitForChild("PlayerGui")
 
     return {
@@ -964,6 +1018,42 @@ end
 return IdleMonitor
 
 end
+embedded.PrivateServerLink = function()
+local PrivateServerLink = {}
+
+function PrivateServerLink.normalize(input)
+    if type(input) ~= "string" then return nil end
+    local url = input:match("^%s*(.-)%s*$")
+    if #url > 2048 or url:find("[%s%c\\]") then return nil end
+    url = url:gsub("^https?://", "")
+    local host, path, query = url:match("^([^/]+)(/[^?#]*)%?([^#]+)")
+    if not host then return nil end
+    host = host:lower()
+    if host ~= "roblox.com" and host ~= "www.roblox.com" then return nil end
+
+    local fields = {}
+    for key, value in query:gmatch("([^&=]+)=([^&]*)") do
+        if fields[key] ~= nil then return nil end
+        fields[key] = value
+    end
+    if path == "/share" then
+        local code = fields.code
+        if code and code:match("^[%w_%-]+$") and (not fields.type or fields.type == "Server") then
+            return "https://www.roblox.com/share?code=" .. code .. "&type=Server"
+        end
+    elseif path:match("^/games/%d+$") or path:match("^/games/%d+/") then
+        local place = path:match("^/games/(%d+)")
+        local code = fields.privateServerLinkCode
+        if code and code:match("^[%w_%-]+$") then
+            return "https://www.roblox.com/games/" .. place .. "?privateServerLinkCode=" .. code
+        end
+    end
+    return nil
+end
+
+return PrivateServerLink
+
+end
 -- Standalone runner. All user settings come from getgenv().Config.
 local environment = getgenv()
 local previous=environment.NightfallRunner
@@ -1233,7 +1323,34 @@ function state.setGameVisible(visible)
     if ok then note(visible and "Game view restored; raids continue" or mobileSafe and "Black screen enabled; mobile safe mode" or "Black screen and GPU saving enabled") end
     return ok
 end
-local overlayOK,createdOverlay=pcall(embedded.Overlay().new,player,function()state.setGameVisible(not state.gameVisible)end,config,resourceInfo,Session.rates)
+local privateServerLink = embedded.PrivateServerLink()
+local privateServerFile = "nightfall-private-server-" .. player.UserId .. ".txt"
+local invite = {}
+function invite.load()
+    local ok, link = pcall(function()
+        if isfile(privateServerFile) then return readfile(privateServerFile) end
+        return ""
+    end)
+    if not ok then return "", "Could not read the saved link." end
+    if link == "" then return "", "" end
+    local normalized = privateServerLink.normalize(link)
+    return normalized or "", normalized and "Link saved on this device." or "The saved link is invalid."
+end
+function invite.save(input)
+    local link = input:match("^%s*$") and "" or privateServerLink.normalize(input)
+    if not link then return nil, "Enter a Roblox private server invite URL." end
+    if not pcall(writefile, privateServerFile, link) then return nil, "Could not save the link." end
+    return link, link == "" and "Saved link cleared." or "Link saved on this device."
+end
+function invite.copy(input)
+    local link = privateServerLink.normalize(input)
+    if not link then return "Enter a Roblox private server invite URL." end
+    if type(setclipboard) ~= "function" or not pcall(setclipboard, link) then
+        return "Copy the link from the field and open it in your browser."
+    end
+    return "Link copied. Open it in your browser to join."
+end
+local overlayOK,createdOverlay=pcall(embedded.Overlay().new,player,function()state.setGameVisible(not state.gameVisible)end,config,resourceInfo,Session.rates,invite)
 if overlayOK then overlay=createdOverlay else state.overlayError=tostring(createdOverlay);note("Overlay unavailable; raids continue") end
 local visuals = saved and saved.visuals
 applyView(visuals and visuals.disableRendering == true or not visuals and config.Disable3DRendering,

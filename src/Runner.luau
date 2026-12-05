@@ -267,7 +267,34 @@ function state.setGameVisible(visible)
     if ok then note(visible and "Game view restored; raids continue" or mobileSafe and "Black screen enabled; mobile safe mode" or "Black screen and GPU saving enabled") end
     return ok
 end
-local overlayOK,createdOverlay=pcall(embedded.Overlay().new,player,function()state.setGameVisible(not state.gameVisible)end,config,resourceInfo,Session.rates)
+local privateServerLink = embedded.PrivateServerLink()
+local privateServerFile = "nightfall-private-server-" .. player.UserId .. ".txt"
+local invite = {}
+function invite.load()
+    local ok, link = pcall(function()
+        if isfile(privateServerFile) then return readfile(privateServerFile) end
+        return ""
+    end)
+    if not ok then return "", "Could not read the saved link." end
+    if link == "" then return "", "" end
+    local normalized = privateServerLink.normalize(link)
+    return normalized or "", normalized and "Link saved on this device." or "The saved link is invalid."
+end
+function invite.save(input)
+    local link = input:match("^%s*$") and "" or privateServerLink.normalize(input)
+    if not link then return nil, "Enter a Roblox private server invite URL." end
+    if not pcall(writefile, privateServerFile, link) then return nil, "Could not save the link." end
+    return link, link == "" and "Saved link cleared." or "Link saved on this device."
+end
+function invite.copy(input)
+    local link = privateServerLink.normalize(input)
+    if not link then return "Enter a Roblox private server invite URL." end
+    if type(setclipboard) ~= "function" or not pcall(setclipboard, link) then
+        return "Copy the link from the field and open it in your browser."
+    end
+    return "Link copied. Open it in your browser to join."
+end
+local overlayOK,createdOverlay=pcall(embedded.Overlay().new,player,function()state.setGameVisible(not state.gameVisible)end,config,resourceInfo,Session.rates,invite)
 if overlayOK then overlay=createdOverlay else state.overlayError=tostring(createdOverlay);note("Overlay unavailable; raids continue") end
 local visuals = saved and saved.visuals
 applyView(visuals and visuals.disableRendering == true or not visuals and config.Disable3DRendering,

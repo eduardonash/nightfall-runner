@@ -61,6 +61,8 @@ Outside mobile safe mode, `FPSCap` defaults to 30 for unattended running. Set an
 
 ## Runtime
 
+Open **Private server link** in the overlay to save a Roblox `/share?code=…` or `/games/…?privateServerLinkCode=…` invite locally for the current account. **Copy join link** copies the invite for opening in your browser through Roblox's join flow. Save an empty field to clear the stored invite.
+
 `AbilitiesOnGuardBreak = true` requires `AutoAbilities = true` and waits until an enemy in the engaged target group has broken guard. It applies to regular enemies and bosses. Enemies without shields do not trigger abilities in this mode. Set it to `false` to use ready abilities normally.
 
 The runner uses the game's hourly raid win allowance. When it is exhausted, the runner returns to the overworld and resumes raids when the allowance refills and the lobby is ready. Set `FarmWhileCapped = "Curse City"` (or another unlocked world name or ID) to farm the nearest regular enemy groups during the wait. The runner teleports three studs directly below the center of each new target group, even when it is already in attack range, and holds that position while farming. `"Current"` uses the current world when it has enemies, and `"Off"` waits without farming. During refill farming, the overlay shows earned Gold, Gems, and Raid Medals with rates based on farming time. These totals are kept separate from raid rewards.
