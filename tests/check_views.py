@@ -63,6 +63,7 @@ assert(viewCalls[1]==false and viewCalls[2]==true)
 print('Actual runner view code passed mobile hook exclusion, hidden refresh and overlay error recovery checks')
 
 local instances,writes,disconnected=0,0,0
+local named={}
 local function signal()
  return {Connect=function()return {Disconnect=function()disconnected+=1 end}end}
 end
@@ -70,7 +71,11 @@ local function mockInstance(class)
  instances+=1
  local values={ClassName=class,Enabled=true,Visible=true,Activated=signal()}
  values.Destroy=function(self)self.Parent=nil end
- return setmetatable({}, {__index=values,__newindex=function(_,key,value)writes+=1;values[key]=value end})
+ return setmetatable({}, {__index=values,__newindex=function(self,key,value)
+  writes+=1
+  values[key]=value
+  if key=='Name' then named[value]=self end
+ end})
 end
 local Instance={new=mockInstance}
 local Color3={fromRGB=function(r,g,b)return r..','..g..','..b end,new=function(r,g,b)return r..','..g..','..b end}
@@ -94,6 +99,14 @@ gui:update(summary,session,'00:00:01')
 local beforeWrites,beforeInstances=writes,instances
 gui:update(summary,session,'00:00:01')
 assert(writes==beforeWrites and instances==beforeInstances,'Unchanged summaries must not rewrite or recreate UI elements')
+summary.raidWinsLeft, summary.raidWinCap = 0, 15
+summary.raidCapDisplay = 'Raid allowance refills in 00:12:34'
+gui:update(summary,session,'00:00:01')
+assert(named.Completed.Text:find('Wins left 0/15',1,true))
+assert(named.Progress.Text == summary.raidCapDisplay)
+summary.raidWinsLeft, summary.raidCapDisplay = 15, nil
+gui:update(summary,session,'00:00:01')
+assert(named.Completed.Text:find('Wins left 15/15',1,true))
 gui:setView(false,true,false,false)
 beforeWrites=writes
 local beforeRates=ratesCalls

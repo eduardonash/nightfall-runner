@@ -278,7 +278,11 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
             end
             progressText ..= "  ·  Enemies left: " .. tostring(current.enemies or 0)
             set(progress,"Text",state.raidCapDisplay or progressText)
-            set(completed,"Text","✓  Raids completed " .. amount(session.completed))
+            local completedText = "✓  Raids completed " .. amount(session.completed)
+            if type(state.raidWinsLeft) == "number" and type(state.raidWinCap) == "number" then
+                completedText ..= string.format("  ·  Wins left %d/%d", state.raidWinsLeft, state.raidWinCap)
+            end
+            set(completed,"Text",completedText)
             set(runtime,"Text","Session " .. elapsed)
             local keys = {}
             for key in pairs(session.rewards) do if not primary[key] then table.insert(keys, key) end end
@@ -602,10 +606,15 @@ function Cycle.cooldownRemaining(untilTime, now)
     return type(untilTime) == "number" and math.max(0, math.ceil(untilTime - now)) or 0
 end
 
+function Cycle.allowanceLeft(raid, allowance, now)
+    if type(raid.allowanceLeft) == "function" and type(allowance) == "table" then
+        return raid.allowanceLeft(allowance, math.floor(now))
+    end
+end
+
 function Cycle.allowanceWait(raid, allowance, now)
     local period = raid.ALLOWANCE_PERIOD_SECONDS
-    if type(period) ~= "number" or period <= 0 or type(raid.allowanceLeft) ~= "function"
-        or type(allowance) ~= "table" or raid.allowanceLeft(allowance, math.floor(now)) > 0 then
+    if type(period) ~= "number" or period <= 0 or Cycle.allowanceLeft(raid, allowance, now) ~= 0 then
         return 0
     end
     return Cycle.cooldownRemaining((math.floor(now / period) + 1) * period, now)
@@ -966,7 +975,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = config.MobileSafeMode and isTouch
-local state = { version="0.8.6", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.8.7", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -1007,6 +1016,7 @@ local Transition = require(R.Client.services.ClientTeleportTransitionService)
 local Destination = require(R.Shared.TeleportDestination)
 local Party = require(R.Shared.PartyRules)
 local Raid = require(R.Config.RaidRun)
+state.raidWinCap = Raid.ALLOWANCE_WINS
 local Overworld = require(R.Config.OverworldMode)
 local Travel = require(R.Client.services.ClientOverworldTravelService)
 local RaidRules = require(R.Shared.RaidRunRules)
@@ -1579,6 +1589,7 @@ local function step(now)
         state.detail = "Loading inventory before tracking rewards or entering raids"
         return
     end
+    state.raidWinsLeft = Cycle.allowanceLeft(Raid, read("RaidAllowance"), workspace:GetServerTimeNow())
     if mode ~= state.mode then
         state.mode = mode
         if mode == "raid" then

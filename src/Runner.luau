@@ -37,7 +37,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = config.MobileSafeMode and isTouch
-local state = { version="0.8.6", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.8.7", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -78,6 +78,7 @@ local Transition = require(R.Client.services.ClientTeleportTransitionService)
 local Destination = require(R.Shared.TeleportDestination)
 local Party = require(R.Shared.PartyRules)
 local Raid = require(R.Config.RaidRun)
+state.raidWinCap = Raid.ALLOWANCE_WINS
 local Overworld = require(R.Config.OverworldMode)
 local Travel = require(R.Client.services.ClientOverworldTravelService)
 local RaidRules = require(R.Shared.RaidRunRules)
@@ -650,6 +651,7 @@ local function step(now)
         state.detail = "Loading inventory before tracking rewards or entering raids"
         return
     end
+    state.raidWinsLeft = Cycle.allowanceLeft(Raid, read("RaidAllowance"), workspace:GetServerTimeNow())
     if mode ~= state.mode then
         state.mode = mode
         if mode == "raid" then

@@ -193,7 +193,11 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
             end
             progressText ..= "  ·  Enemies left: " .. tostring(current.enemies or 0)
             set(progress,"Text",state.raidCapDisplay or progressText)
-            set(completed,"Text","✓  Raids completed " .. amount(session.completed))
+            local completedText = "✓  Raids completed " .. amount(session.completed)
+            if type(state.raidWinsLeft) == "number" and type(state.raidWinCap) == "number" then
+                completedText ..= string.format("  ·  Wins left %d/%d", state.raidWinsLeft, state.raidWinCap)
+            end
+            set(completed,"Text",completedText)
             set(runtime,"Text","Session " .. elapsed)
             local keys = {}
             for key in pairs(session.rewards) do if not primary[key] then table.insert(keys, key) end end
