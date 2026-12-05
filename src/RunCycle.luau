@@ -32,6 +32,15 @@ function Cycle.cooldownRemaining(untilTime, now)
     return type(untilTime) == "number" and math.max(0, math.ceil(untilTime - now)) or 0
 end
 
+function Cycle.allowanceWait(raid, allowance, now)
+    local period = raid.ALLOWANCE_PERIOD_SECONDS
+    if type(period) ~= "number" or period <= 0 or type(raid.allowanceLeft) ~= "function"
+        or type(allowance) ~= "table" or raid.allowanceLeft(allowance, math.floor(now)) > 0 then
+        return 0
+    end
+    return Cycle.cooldownRemaining((math.floor(now / period) + 1) * period, now)
+end
+
 function Cycle.raidCooldown(endsAt, estimatedEndsAt, serverNow, startedAt)
     -- The raid place can carry over the previous deadline until results arrive.
     local earliest = type(estimatedEndsAt) == "number" and estimatedEndsAt - RAID_COOLDOWN or startedAt

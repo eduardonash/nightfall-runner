@@ -28,6 +28,15 @@ remaining, estimated = Cycle.raidCooldown(0, 1263, 1240)
 assert(remaining == 23 and estimated)
 remaining, estimated = Cycle.raidCooldown(990, nil, 1240, 1023)
 assert(remaining == 0 and estimated)
+local raid={ALLOWANCE_PERIOD_SECONDS=3600}
+function raid.allowanceLeft(allowance, now)
+    return allowance.period == now // 3600 and 15-allowance.used or 15
+end
+assert(Cycle.allowanceWait(raid,{period=1,used=14},7199)==0)
+assert(Cycle.allowanceWait(raid,{period=1,used=15},7199.75)==1)
+assert(Cycle.allowanceWait(raid,{period=1,used=15},7200)==0)
+assert(Cycle.allowanceWait(raid,{period=0,used=15},7199)==0)
+assert(Cycle.allowanceWait(raid,nil,7199)==0)
 local timing={pendingRaidStart={at=1000}}
 Cycle.observeRaid(timing,{runId="first",startedAtServerTime=1023},1024)
 assert(timing.nextRaidAt==1240 and timing.pendingRaidStart==nil)

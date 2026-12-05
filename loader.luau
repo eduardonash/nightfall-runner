@@ -3,6 +3,7 @@ getgenv().Config = {
     TargetRaid = "Auto",            -- Auto, marines, or curse_city. Display names also work.
     RaidTier = "Auto",              -- Auto or an exact unlocked tier, e.g. 6 or "6". 0 is introductory.
     AutoRetry = true,              -- Repeat the same raid/tier after wins. False returns to the world.
+    FarmWhileCapped = "Off",       -- Off, Current, or an unlocked world name such as Curse City.
     BoostFPS = true,               -- Reduce visual effects, shadows and mesh detail. Preserve geometry.
     FPSCap = 30,                   -- Optional frame limit. 0 leaves the current limit unchanged.
     MobileSafeMode = true,         -- Touch clients: skip rendering/FPS hooks and mesh edits.

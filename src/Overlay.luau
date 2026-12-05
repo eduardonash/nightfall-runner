@@ -192,7 +192,7 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
                 progressText ..= string.format("  ·  Arena %s/%s", tostring(current.arena), tostring(current.maximum or "?"))
             end
             progressText ..= "  ·  Enemies left: " .. tostring(current.enemies or 0)
-            set(progress,"Text",progressText)
+            set(progress,"Text",state.raidCapDisplay or progressText)
             set(completed,"Text","✓  Raids completed " .. amount(session.completed))
             set(runtime,"Text","Session " .. elapsed)
             local keys = {}

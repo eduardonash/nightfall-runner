@@ -10,6 +10,7 @@ getgenv().Config = {
     TargetRaid = "Auto",            -- Auto, marines, curse_city, or the displayed raid name.
     RaidTier = "Auto",              -- Auto or an exact unlocked tier, e.g. 6 or "6". 0 = introductory.
     AutoRetry = true,              -- Repeat the same raid and tier after a win.
+    FarmWhileCapped = "Off",       -- Off, Current, or an unlocked world name such as Curse City.
     BoostFPS = true,               -- Reversible reduction of visual effects, shadows and mesh detail.
     FPSCap = 30,                   -- 0 leaves the current frame limit unchanged.
     MobileSafeMode = true,         -- Touch clients: skip rendering/FPS hooks and mesh edits.
@@ -62,7 +63,7 @@ Outside mobile safe mode, `FPSCap` defaults to 30 for unattended running. Set an
 
 `AbilitiesOnGuardBreak = true` requires `AutoAbilities = true` and waits until an enemy in the engaged target group has broken guard. It applies to regular enemies and bosses. Enemies without shields do not trigger abilities in this mode. Set it to `false` to use ready abilities normally.
 
-With AutoRetry enabled, the runner waits on the results screen and uses the game's Retry option for the same raid and tier. The countdown uses the game's replicated raid cooldown deadline. If that deadline is unavailable, the runner uses its four-minute estimate. If the retry fails or times out, the runner returns to the lobby and starts when the game reports it is ready.
+The runner uses the game's hourly raid win allowance. When it is exhausted, the runner returns to the overworld and resumes raids when the allowance refills and the lobby is ready. Set `FarmWhileCapped = "Curse City"` (or another unlocked world name or ID) to farm the nearest regular enemy groups during the wait. `"Current"` uses the current world when it has enemies, and `"Off"` waits without farming. Farming rewards are kept separate from raid totals.
 
 Idle handling listens for Roblox's idle event independently of the overlay. On touch clients it tries a small virtual pointer movement, with a viewport input fallback. If idle time keeps increasing or neither input method is available, the overlay and console show a warning. A successful input call alone does not confirm that Roblox reset the idle timer.
 
