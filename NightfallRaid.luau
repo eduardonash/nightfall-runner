@@ -1447,8 +1447,14 @@ local function fight(root, farmWorld)
         shouldTeleport = distance > 12
     end
     if shouldTeleport then
-        local destination = best.position + Vector3.new(0, 3, 8)
-        player.Character:PivotTo(CFrame.lookAt(destination, best.position))
+        local character = player.Character
+        if farmWorld then
+            local destination = best.position - Vector3.new(0, 3, 0)
+            character:PivotTo(CFrame.new(destination) * character:GetPivot().Rotation)
+        else
+            local destination = best.position + Vector3.new(0, 3, 8)
+            character:PivotTo(CFrame.lookAt(destination, best.position))
+        end
         if farmWorld then lastFarmPack, lastFarmRoot = best.pack, root end
         root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
         distance = (best.position - root.Position).Magnitude
