@@ -324,6 +324,12 @@ function invite.rejoin()
         return game:GetService("ExperienceService"):LaunchExperience(params)
     end)
     if ok and result ~= false then return "Private server launch requested.", true end
+    if not ok then
+        local reason = tostring(result):lower()
+        if reason:find("permission", 1, true) or reason:find("identity", 1, true) or reason:find("capability", 1, true) then
+            return "This client denied access to LaunchExperience."
+        end
+    end
     return "Roblox could not launch the saved private server invite."
 end
 function invite.stayEnabled()
@@ -920,18 +926,34 @@ local function step(now)
         return
     end
     if mode ~= "overworld" then state.status = "Waiting for the current activity to finish"; return end
-    if config.OneRaidFarmTest and state.oneRaidEntered then
-        if invite.stayEnabled() and not state.privateServerPrompted then
-            local message, requested = requestTestRejoin()
-            note(message)
-            if requested then
-                state.status = message
+    if config.OneRaidFarmTest then
+        if state.oneRaidEntered then
+            if not state.privateServerPrompted then
+                local message, requested = requestTestRejoin()
+                note(message)
+                if overlay then overlay:showPrivateServerLink(message) end
+                if requested then
+                    state.status = message
+                    return
+                end
+            end
+            farmBetweenRaids(root, now, nil, items)
+            return
+        end
+        if not state.testInviteReady then
+            local link = invite.load()
+            state.testInviteReady = privateServerLink.launchParams(link) ~= nil
+            if not state.testInviteReady then
+                state.status = "One raid test · waiting for a private server invite"
+                local message = "Save a full game invite with privateServerLinkCode to start this test."
+                if not state.testInvitePrompted then
+                    state.testInvitePrompted = true
+                    if overlay then overlay:showPrivateServerLink(message) end
+                    warn("Nightfall: " .. message)
+                end
                 return
             end
-            if overlay then overlay:showPrivateServerLink(message) end
         end
-        farmBetweenRaids(root, now, nil, items)
-        return
     end
     local waiting, refillAt = raidCapRemaining(workspace:GetServerTimeNow())
     if waiting > 0 then

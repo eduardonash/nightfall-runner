@@ -1,3 +1,4 @@
+-- Save a full game invite with privateServerLinkCode in the overlay before starting.
 getgenv().Config = {
     Enabled = true,
     OneRaidFarmTest = true,
