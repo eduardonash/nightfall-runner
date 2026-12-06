@@ -9,7 +9,8 @@ local supplied = environment.Config or {}
 assert(type(supplied) == "table", "Config must be a table")
 local defaults = {
     Enabled = true, TargetRaid = "Auto", RaidTier = "Auto", FarmWhileCapped = "Off",
-    AutoRetry = true, OneRaidPrivateServerTest = false, BoostFPS = true, FPSCap = 30, MobileSafeMode = true,
+    AutoRetry = true, OneRaidPrivateServerTest = false, OneRaidFarmTest = false,
+    BoostFPS = true, FPSCap = 30, MobileSafeMode = true,
     AutoAbilities = true,
     AbilitiesOnGuardBreak = false,
     CollectRaidChests = true, UseChestKeys = true, PreferredCard = "Auto",
@@ -33,6 +34,7 @@ for key, fallback in pairs(defaults) do
     end
     config[key] = value
 end
+local oneRaidTest = config.OneRaidPrivateServerTest or config.OneRaidFarmTest
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
@@ -349,6 +351,11 @@ function invite.rejoinWhenCapped(refillAt)
     if not checkpoint(true) then return "Could not save the raid session before rejoining." end
     return invite.rejoin()
 end
+local function requestTestRejoin()
+    state.privateServerPrompted = true
+    if not checkpoint(true) then return "Could not save test state before rejoining." end
+    return invite.rejoin()
+end
 local overlayOK,createdOverlay=pcall(embedded.Overlay().new,player,function()state.setGameVisible(not state.gameVisible)end,config,resourceInfo,Session.rates,invite)
 if overlayOK then overlay=createdOverlay else state.overlayError=tostring(createdOverlay);note("Overlay unavailable; raids continue") end
 local visuals = saved and saved.visuals
@@ -662,11 +669,21 @@ end
 local function farmBetweenRaids(root, now, seconds, items)
     local current = player:GetAttribute("OverworldWorldId")
     local target = farmDestination or (farmPreference == "current" and current)
-    state.detail = "Raid allowance refills in " .. Session.duration(seconds)
+    local clearedBosses = read("ClearedBosses")
+    if config.OneRaidFarmTest and farmPreference == "current" and (not target or target == Overworld.CITY_ID) then
+        target = nil
+        for _, id in ipairs(Overworld.getTravelAreaIds()) do
+            if id ~= Overworld.CITY_ID and Overworld.isWorldReleased(id) and Overworld.isWorldUnlocked(clearedBosses, id) then
+                target = id
+                break
+            end
+        end
+    end
+    state.detail = seconds and ("Raid allowance refills in " .. Session.duration(seconds)) or "One raid test · farming mobs"
     state.raidCapDisplay = state.detail
-    if farmPreference == "off" or farmPreference == "" then stopRefillFarming(); state.status = "Raid win cap reached"; return end
+    if farmPreference == "off" or farmPreference == "" then stopRefillFarming(); state.status = seconds and "Raid win cap reached" or "One raid test finished · farming disabled"; return end
     if not target or not Overworld.isWorldReleased(target) then stopRefillFarming(); state.status = "Choose a farm world outside Champion City"; return end
-    if not Overworld.isWorldUnlocked(read("ClearedBosses"), target) then stopRefillFarming(); state.status = "Farm world is locked"; return end
+    if not Overworld.isWorldUnlocked(clearedBosses, target) then stopRefillFarming(); state.status = "Farm world is locked"; return end
     if current ~= target then
         stopRefillFarming()
         state.status = "Traveling to " .. Overworld.getAreaName(target)
@@ -757,7 +774,7 @@ local function completeRun(now)
         if state.retryThread then pcall(task.cancel,state.retryThread);state.retryThread=nil end
         state.pendingRaidStart = nil
         state.status="Retry did not start; returning to the world"
-    elseif config.OneRaidPrivateServerTest then
+    elseif oneRaidTest then
         state.status = "One raid test · returning to the world"
     else
         state.status = capRemaining > 0 and "Raid win cap reached · returning to the world" or "Returning to the world to select a raid"
@@ -780,20 +797,15 @@ local function step(now)
     if state.farmingWhileCapped and (mode ~= "overworld" or transitioning) then
         stopRefillFarming()
     end
-    if config.OneRaidPrivateServerTest then
+    if oneRaidTest then
         if mode == "raid" and not state.oneRaidEntered then
             state.oneRaidEntered = true
             checkpoint(true)
-        elseif mode == "overworld" and state.oneRaidEntered then
+        elseif config.OneRaidPrivateServerTest and not config.OneRaidFarmTest and mode == "overworld" and state.oneRaidEntered then
             state.status = "One raid test finished"
             state.detail = state.privateServerRejoinStatus or (state.privateServerPrompted and "Rejoin already attempted for this test." or "Preparing the private server rejoin request.")
             if not state.privateServerPrompted and not transitioning then
-                state.privateServerPrompted = true
-                if checkpoint(true) then
-                    state.privateServerRejoinStatus = invite.rejoin()
-                else
-                    state.privateServerRejoinStatus = "Could not save test state before rejoining."
-                end
+                state.privateServerRejoinStatus = requestTestRejoin()
                 state.detail = state.privateServerRejoinStatus
                 if overlay then overlay:showPrivateServerLink(state.detail) end
                 warn("Nightfall one raid test finished. " .. state.detail)
@@ -908,9 +920,22 @@ local function step(now)
         return
     end
     if mode ~= "overworld" then state.status = "Waiting for the current activity to finish"; return end
+    if config.OneRaidFarmTest and state.oneRaidEntered then
+        if invite.stayEnabled() and not state.privateServerPrompted then
+            local message, requested = requestTestRejoin()
+            note(message)
+            if requested then
+                state.status = message
+                return
+            end
+            if overlay then overlay:showPrivateServerLink(message) end
+        end
+        farmBetweenRaids(root, now, nil, items)
+        return
+    end
     local waiting, refillAt = raidCapRemaining(workspace:GetServerTimeNow())
     if waiting > 0 then
-        if config.OneRaidPrivateServerTest then
+        if oneRaidTest then
             state.status = "One raid test · waiting for the raid allowance"
             state.raidCapDisplay = "Raid allowance refills in " .. Session.duration(waiting)
         else

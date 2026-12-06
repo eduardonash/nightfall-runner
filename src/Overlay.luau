@@ -277,7 +277,7 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
                 set(rewardRows[key].row,"LayoutOrder",index+3)
             end
             local farming = state.farmingWhileCapped and session.farmRewards
-            set(rewardHeading, "Text", farming and "Refill farming · approximate currency gains/hour" or "Raid rewards · approximate gains/hour")
+            set(rewardHeading, "Text", farming and "Mob farming · approximate currency gains/hour" or "Raid rewards · approximate gains/hour")
             local rates = ratesFor(session.rewards, os.clock() - session.startedAt)
             local farmRates = farming and ratesFor(farming, session.farmSeconds)
             for key, widgets in pairs(rewardRows) do

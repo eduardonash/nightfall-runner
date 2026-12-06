@@ -65,6 +65,8 @@ Open **Private server link** in the overlay to save a Roblox `/share?code=…` o
 
 With a full `privateServerLinkCode` invite saved, turn on **Stay in private server** in that panel. The normal runner requests a private server join once per refill window after the hourly raid allowance runs out and the runner is back in the overworld. The setting persists on this device. The runner waits or farms according to `FarmWhileCapped` until it can enter raids again.
 
+Use [one-raid-farm-test.luau](one-raid-farm-test.luau) to run at most one raid, then farm regular mobs after returning to the overworld. The test keeps farming whether the raid was won or lost. If **Stay in private server** is on, it makes one return attempt before farming. With `FarmWhileCapped = "Current"`, it uses your current world or the first unlocked world outside Champion City when needed.
+
 To test automatic rejoin, save a full Roblox game invite URL with `privateServerLinkCode` in the overlay and run [one-raid-private-server-test.luau](one-raid-private-server-test.luau). After one raid it returns to the overworld, pauses, and uses `LaunchExperience` to request one private server join from Luau. The overlay shows an error if the client rejects the call. `/share?code=…` links can still be saved and copied, but they do not contain the place ID and link code needed for the direct call. Running the normal loader starts a regular session again.
 
 `AbilitiesOnGuardBreak = true` requires `AutoAbilities = true` and waits until an enemy in the engaged target group has broken guard. It applies to regular enemies and bosses. Enemies without shields do not trigger abilities in this mode. Set it to `false` to use ready abilities normally.

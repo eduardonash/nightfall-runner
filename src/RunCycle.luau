@@ -58,7 +58,7 @@ function Cycle.raidCooldown(endsAt, estimatedEndsAt, serverNow, startedAt)
 end
 
 function Cycle.action(config, status)
-    if config.OneRaidPrivateServerTest then return "lobby" end
+    if config.OneRaidPrivateServerTest or config.OneRaidFarmTest then return "lobby" end
     if not config.AutoRetry or (status ~= "victory" and config.RaidTier == "Auto") then return "lobby" end
     return "retry"
 end
