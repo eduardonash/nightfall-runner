@@ -735,6 +735,16 @@ local function completeRun(now)
         state.status="Sending raid results and icons"
         return true
     end
+    if config.OneRaidFarmTest then
+        -- Launch from the results screen before the normal lobby vote can send us to a public server.
+        if not state.privateServerPrompted then
+            state.privateServerRejoinStatus = requestTestRejoin()
+            note(state.privateServerRejoinStatus)
+            if overlay then overlay:showPrivateServerLink(state.privateServerRejoinStatus) end
+        end
+        state.status = state.privateServerRejoinStatus or "Private server launch already attempted."
+        return true
+    end
     local action = Cycle.action(config, snapshot.status)
     local serverNow = workspace:GetServerTimeNow()
     local capRemaining = raidCapRemaining(serverNow)
