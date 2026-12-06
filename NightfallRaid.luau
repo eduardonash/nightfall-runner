@@ -1058,6 +1058,15 @@ function PrivateServerLink.normalize(input)
     return nil
 end
 
+function PrivateServerLink.launchParams(link)
+    local normalized = PrivateServerLink.normalize(link)
+    if not normalized then return nil end
+    local placeId, linkCode = normalized:match("^https://www%.roblox%.com/games/(%d+)%?privateServerLinkCode=([%w_%-]+)$")
+    local place = tonumber(placeId)
+    if not place or place < 1 or place > 9007199254740991 then return nil end
+    return { placeId = place, linkCode = linkCode }
+end
+
 return PrivateServerLink
 
 end
@@ -1218,6 +1227,7 @@ if saved then
     state.nextRaidAt, state.cooldownRunId = saved.nextRaidAt, saved.cooldownRunId
     state.pendingRaidStart = saved.pendingRaidStart
     state.oneRaidEntered = saved.oneRaidEntered == true
+    state.privateServerPrompted = saved.privateServerPrompted == true
 end
 state.session = session
 checkpoint = function(active)
@@ -1230,6 +1240,7 @@ checkpoint = function(active)
         raidName=state.raidName, tier=state.tier, tierCeiling=state.tierCeiling, winStreak=state.winStreak,
         nextRaidAt=state.nextRaidAt, cooldownRunId=state.cooldownRunId, pendingRaidStart=state.pendingRaidStart,
         oneRaidEntered=state.oneRaidEntered,
+        privateServerPrompted=state.privateServerPrompted,
         delivery=delivery and delivery:checkpoint() or nil,
     }
     local ok = pcall(writefile,sessionFile,Http:JSONEncode(payload))
@@ -1358,6 +1369,19 @@ function invite.copy(input)
         return "Copy the link from the field and open it in your browser."
     end
     return "Link copied. Open it in your browser to join."
+end
+function invite.rejoin()
+    local link = invite.load()
+    if link == "" then return "Save your private server invite before running the test." end
+    local params = privateServerLink.launchParams(link)
+    if not params then
+        return "Automatic rejoin needs a full game invite URL with privateServerLinkCode."
+    end
+    local ok, result = pcall(function()
+        return game:GetService("ExperienceService"):LaunchExperience(params)
+    end)
+    if ok and result ~= false then return "Private server launch requested." end
+    return "Roblox could not launch the saved private server invite."
 end
 local overlayOK,createdOverlay=pcall(embedded.Overlay().new,player,function()state.setGameVisible(not state.gameVisible)end,config,resourceInfo,Session.rates,invite)
 if overlayOK then overlay=createdOverlay else state.overlayError=tostring(createdOverlay);note("Overlay unavailable; raids continue") end
@@ -1796,16 +1820,13 @@ local function step(now)
             checkpoint(true)
         elseif mode == "overworld" and state.oneRaidEntered then
             state.status = "One raid test finished"
-            state.detail = state.privateServerRejoinStatus or "Preparing the private server rejoin request."
+            state.detail = state.privateServerRejoinStatus or (state.privateServerPrompted and "Rejoin already attempted for this test." or "Preparing the private server rejoin request.")
             if not state.privateServerPrompted and not transitioning then
                 state.privateServerPrompted = true
-                local link = invite.load()
-                if link == "" then
-                    state.privateServerRejoinStatus = "Save your private server invite before running the test."
-                elseif pcall(writefile, "nightfall-private-server-rejoin.txt", tostring(player.UserId)) then
-                    state.privateServerRejoinStatus = "Rejoin requested. The Windows helper will open your saved invite."
+                if checkpoint(true) then
+                    state.privateServerRejoinStatus = invite.rejoin()
                 else
-                    state.privateServerRejoinStatus = "Could not write the rejoin request. You can copy the invite here."
+                    state.privateServerRejoinStatus = "Could not save test state before rejoining."
                 end
                 state.detail = state.privateServerRejoinStatus
                 if overlay then overlay:showPrivateServerLink(state.detail) end

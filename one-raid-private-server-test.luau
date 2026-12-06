@@ -1,4 +1,4 @@
--- Run separately from loader.luau. Save a Roblox invite in the overlay before entering the raid.
+-- Save a full Roblox invite with privateServerLinkCode in the overlay before starting the test.
 getgenv().Config = {
     Enabled = true,
     OneRaidPrivateServerTest = true,
