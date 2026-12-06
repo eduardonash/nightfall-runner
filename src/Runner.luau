@@ -273,6 +273,19 @@ function state.setGameVisible(visible)
 end
 local privateServerLink = embedded.PrivateServerLink()
 local privateServerFile = "nightfall-private-server-" .. player.UserId .. ".txt"
+local privateServerSettingsFile = "nightfall-private-server-settings-" .. player.UserId .. ".json"
+local settingsRead, storedSettings = pcall(function()
+    if isfile(privateServerSettingsFile) then return Http:JSONDecode(readfile(privateServerSettingsFile)) end
+end)
+local privateServerSettings = settingsRead and type(storedSettings) == "table" and storedSettings or {}
+local function savePrivateServerSettings(enabled, attemptedRefillAt)
+    local updated = { enabled = enabled, attemptedRefillAt = attemptedRefillAt }
+    local ok = pcall(function()
+        writefile(privateServerSettingsFile, Http:JSONEncode(updated))
+    end)
+    if ok then privateServerSettings = updated end
+    return ok
+end
 local invite = {}
 function invite.load()
     local ok, link = pcall(function()
@@ -300,7 +313,7 @@ function invite.copy(input)
 end
 function invite.rejoin()
     local link = invite.load()
-    if link == "" then return "Save your private server invite before running the test." end
+    if link == "" then return "Save your private server invite first." end
     local params = privateServerLink.launchParams(link)
     if not params then
         return "Automatic rejoin needs a full game invite URL with privateServerLinkCode."
@@ -308,8 +321,33 @@ function invite.rejoin()
     local ok, result = pcall(function()
         return game:GetService("ExperienceService"):LaunchExperience(params)
     end)
-    if ok and result ~= false then return "Private server launch requested." end
+    if ok and result ~= false then return "Private server launch requested.", true end
     return "Roblox could not launch the saved private server invite."
+end
+function invite.stayEnabled()
+    return privateServerSettings.enabled == true
+end
+function invite.setStayEnabled(enabled)
+    if enabled then
+        local link = invite.load()
+        if not privateServerLink.launchParams(link) then
+            return false, "Save a full invite with privateServerLinkCode first."
+        end
+    end
+    if not savePrivateServerSettings(enabled, privateServerSettings.attemptedRefillAt) then
+        return false, "Could not save the private server setting."
+    end
+    return true, enabled and "Will rejoin when the raid allowance runs out." or "Automatic private server return is off."
+end
+function invite.rejoinWhenCapped(refillAt)
+    if not invite.stayEnabled() or privateServerSettings.attemptedRefillAt == refillAt or state.capRejoinRefillAt == refillAt then return end
+    state.capRejoinRefillAt = refillAt
+    local readable, privateId = pcall(function() return game.PrivateServerId end)
+    if readable and type(privateId) == "string" and privateId ~= "" then return end
+    -- Record the attempt before launching so a queued resume can't launch again for this refill.
+    if not savePrivateServerSettings(true, refillAt) then return "Could not save the private server rejoin attempt." end
+    if not checkpoint(true) then return "Could not save the raid session before rejoining." end
+    return invite.rejoin()
 end
 local overlayOK,createdOverlay=pcall(embedded.Overlay().new,player,function()state.setGameVisible(not state.gameVisible)end,config,resourceInfo,Session.rates,invite)
 if overlayOK then overlay=createdOverlay else state.overlayError=tostring(createdOverlay);note("Overlay unavailable; raids continue") end
@@ -870,12 +908,22 @@ local function step(now)
         return
     end
     if mode ~= "overworld" then state.status = "Waiting for the current activity to finish"; return end
-    local waiting = raidCapRemaining(workspace:GetServerTimeNow())
+    local waiting, refillAt = raidCapRemaining(workspace:GetServerTimeNow())
     if waiting > 0 then
         if config.OneRaidPrivateServerTest then
             state.status = "One raid test · waiting for the raid allowance"
             state.raidCapDisplay = "Raid allowance refills in " .. Session.duration(waiting)
         else
+            local message, requested = invite.rejoinWhenCapped(refillAt)
+            if message then
+                note(message)
+                if requested then
+                    stopRefillFarming()
+                    state.status = message
+                    return
+                end
+                if overlay then overlay:showPrivateServerLink(message) end
+            end
             farmBetweenRaids(root, now, waiting, items)
         end
         return

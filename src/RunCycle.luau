@@ -43,7 +43,8 @@ function Cycle.allowanceWait(raid, allowance, now)
     if type(period) ~= "number" or period <= 0 or Cycle.allowanceLeft(raid, allowance, now) ~= 0 then
         return 0
     end
-    return Cycle.cooldownRemaining((math.floor(now / period) + 1) * period, now)
+    local refillAt = (math.floor(now / period) + 1) * period
+    return Cycle.cooldownRemaining(refillAt, now), refillAt
 end
 
 function Cycle.raidCooldown(endsAt, estimatedEndsAt, serverNow, startedAt)

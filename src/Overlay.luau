@@ -192,12 +192,12 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
         local panel = frame(gui, "PrivateServerPanel", 0, 0, 0, 0)
         panel.AnchorPoint = Vector2.new(1, 0)
         panel.Position = UDim2.new(1, -20, 0, 142)
-        panel.Size = UDim2.new(1, -40, 0, 134)
+        panel.Size = UDim2.new(1, -40, 0, 174)
         panel.BackgroundTransparency = 0
         panel.BackgroundColor3 = Color3.fromRGB(16, 19, 24)
         panel.Visible = false
         local bounds = Instance.new("UISizeConstraint")
-        bounds.MaxSize = Vector2.new(360, 134)
+        bounds.MaxSize = Vector2.new(360, 174)
         bounds.Parent = panel
 
         local initialLink, initialMessage = invite.load()
@@ -215,7 +215,12 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
         input.Parent = panel
         local save = inviteButton(panel, "SaveInvite", "Save link", 10, 54, 100)
         local copy = inviteButton(panel, "CopyInvite", "Copy join link", 118, 54, 130)
-        local message = label(panel, "InviteStatus", initialMessage, 10, 91, 0, 38, 13, colors.muted)
+        local stay = inviteButton(panel, "StayInPrivateServer", "", 10, 94, 238)
+        local function refreshStay()
+            stay.Text = "Stay in private server: " .. (invite.stayEnabled() and "On" or "Off")
+        end
+        refreshStay()
+        local message = label(panel, "InviteStatus", initialMessage, 10, 131, 0, 38, 13, colors.muted)
         message.Size = UDim2.new(1, -20, 0, 38)
         showPrivateServerLink = function(_, text)
             panel.Visible = true
@@ -228,6 +233,11 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
             message.Text = statusText
         end)
         copy.Activated:Connect(function() message.Text = invite.copy(input.Text) end)
+        stay.Activated:Connect(function()
+            local _, statusText = invite.setStayEnabled(not invite.stayEnabled())
+            refreshStay()
+            message.Text = statusText
+        end)
     end
     gui.Parent = player:WaitForChild("PlayerGui")
 
