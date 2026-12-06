@@ -1130,19 +1130,11 @@ environment.NightfallRunner = state
 local connections = {}
 local renderDisabled, overlay, performance = false, nil, nil
 local checkpoint
-local heldFarmRoot
-local function releaseFarmPosition()
-    if heldFarmRoot then
-        heldFarmRoot.Anchored = false
-        heldFarmRoot = nil
-    end
-end
 local RunService = game:GetService("RunService")
 function state.stop(reason)
     if state.stopped then return end
     state.stopped = true
     state.status = reason or "Stopped"
-    releaseFarmPosition()
     if checkpoint then checkpoint(false) end
     for _, connection in ipairs(connections) do connection:Disconnect() end
     if state.retryThread then pcall(task.cancel,state.retryThread) end
@@ -1453,7 +1445,6 @@ applyView(visuals and visuals.disableRendering == true or not visuals and config
 local function connect(signal, callback) table.insert(connections, signal:Connect(callback)) end
 connect(player.OnTeleport,function(teleportState)
     if teleportState==Enum.TeleportState.Started then
-        releaseFarmPosition()
         note("Teleport started; saving session")
         checkpoint(true)
     end
@@ -1696,24 +1687,13 @@ local function fight(root, farmWorld)
     state.status = farmWorld and "Farming the nearest enemy group" or boss and "Clearing raid boss" or "Clearing raid enemies"
     local shouldTeleport
     if farmWorld then
-        shouldTeleport = best.pack ~= lastFarmPack or root ~= lastFarmRoot or not root.Anchored or distance > attackRange
+        shouldTeleport = best.pack ~= lastFarmPack or root ~= lastFarmRoot or distance > attackRange
     else
         shouldTeleport = distance > 12
     end
     if shouldTeleport then
-        local character = player.Character
-        if farmWorld then
-            if heldFarmRoot ~= root then releaseFarmPosition() end
-            local destination = best.position - Vector3.new(0, 3, 0)
-            character:PivotTo(CFrame.new(destination) * character:GetPivot().Rotation)
-            if not root.Anchored then
-                root.Anchored = true
-                heldFarmRoot = root
-            end
-        else
-            local destination = best.position + Vector3.new(0, 3, 8)
-            character:PivotTo(CFrame.lookAt(destination, best.position))
-        end
+        local destination = best.position + Vector3.new(0, 3, 8)
+        player.Character:PivotTo(CFrame.lookAt(destination, best.position))
         if farmWorld then lastFarmPack, lastFarmRoot = best.pack, root end
         root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
         distance = (best.position - root.Position).Magnitude
@@ -1749,7 +1729,6 @@ if farmPreference ~= "" and farmPreference ~= "off" and farmPreference ~= "curre
 end
 
 local function stopRefillFarming()
-    releaseFarmPosition()
     session:stopFarmTracking()
     state.farmingWhileCapped = nil
     lastFarmPack, lastFarmRoot = nil, nil
@@ -1975,7 +1954,6 @@ local function step(now)
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
     local root = character and character:FindFirstChild("HumanoidRootPart")
     if not humanoid or humanoid.Health <= 0 or not root then
-        releaseFarmPosition()
         session:stopFarmTracking()
         state.status = "Waiting for respawn"
         return
@@ -2136,7 +2114,6 @@ task.spawn(function()
         if now >= state.nextAction then
             local ok, message = xpcall(function() step(now) end, debug.traceback)
             if ok then failures = 0 else
-                releaseFarmPosition()
                 session:stopFarmTracking()
                 failures += 1
                 state.status = "Recovering from an error"
