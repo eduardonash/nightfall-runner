@@ -1660,18 +1660,44 @@ local function collectChest(root)
 end
 
 local lastFarmPack, lastFarmRoot
+local function isTargetableEnemy(playerEntity, member)
+    return not world:has(member, C.OtherWorld)
+        and world:has(member, C.Targetable)
+        and not world:has(member, C.Sealed)
+        and Teams.areEntitiesHostile(playerEntity, member)
+end
+
 local function fight(root, farmWorld)
     local playerEntity
     for id, owner in world:query(C.Player) do if owner == player then playerEntity = id; break end end
     if not playerEntity then state.status = "Waiting for player replication"; return end
-    local best, distance, boss, enemyPacks = nil, math.huge, false, 0
+    local best, distance, boss, enemyPacks, bestFarmCount = nil, math.huge, false, 0, 0
     for pack, summary in pairs(Packs.activeSummaries()) do
-        local member = summary.members[1]
-        if member and summary.centroid and world:get(pack, C.PackWorld) == farmWorld and not world:has(member, C.OtherWorld) and world:has(member, C.Targetable) and not world:has(member, C.Sealed) and Teams.areEntitiesHostile(playerEntity, member) then
-            local delta = (summary.centroid - root.Position).Magnitude
+        if not summary.centroid or world:get(pack, C.PackWorld) ~= farmWorld then continue end
+        local delta = (summary.centroid - root.Position).Magnitude
+        if farmWorld then
+            if delta >= 2000 then continue end
+            local count = 0
+            for _, member in ipairs(summary.members) do
+                if not isTargetableEnemy(playerEntity, member) then continue end
+                local character = world:get(member, C.Character)
+                local definition = character and Characters.get(character)
+                if world:has(member, C.OverworldBoss) or (character and Characters.isBoss(character)) or (definition and definition.object) then
+                    count = 0
+                    break
+                end
+                count += 1
+            end
+            if count == 0 then continue end
+            enemyPacks += 1
+            if count > bestFarmCount or (count == bestFarmCount and delta < distance) then
+                best, distance, bestFarmCount = { pack = pack, position = summary.centroid }, delta, count
+            end
+        else
+            local member = summary.members[1]
+            if not member or not isTargetableEnemy(playerEntity, member) then continue end
             local character = world:get(member, C.Character)
             local isBoss = character and Characters.isBoss(character) or false
-            if farmWorld and (isBoss or world:has(member, C.OverworldBoss) or character and Characters.get(character).object) then continue end
             enemyPacks += 1
             if delta < 2000 and (best == nil or isBoss and not boss or isBoss == boss and delta < distance) then
                 best, distance, boss = { pack = pack, position = summary.centroid }, delta, isBoss
@@ -1684,7 +1710,7 @@ local function fight(root, farmWorld)
         state.status = farmWorld and "Waiting for nearby enemy groups" or "Waiting for the next enemy wave"
         return
     end
-    state.status = farmWorld and "Farming the nearest enemy group" or boss and "Clearing raid boss" or "Clearing raid enemies"
+    state.status = farmWorld and ("Farming a group of " .. bestFarmCount) or boss and "Clearing raid boss" or "Clearing raid enemies"
     local shouldTeleport
     if farmWorld then
         shouldTeleport = best.pack ~= lastFarmPack or root ~= lastFarmRoot or distance > attackRange
