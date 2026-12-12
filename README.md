@@ -1,5 +1,9 @@
 # Nightfall Runner
 
+## 0.9.4 · December 12, 2026
+
+Teams now displays five champions per page. **Use equipped** shows all five equipped champions together in lineup order without enlarging the panel.
+
 ## 0.9.3 · December 12, 2026
 
 Set `StartPaused = true` to open Teams when player data loads. Save your lineup and assign it to Raid, then tap **Start raids**. Closing Teams leaves the runner paused. Reopen Teams to start. The pause applies once per manual launch and does not repeat after raid teleports.

@@ -37,10 +37,10 @@ local env=setmetatable({
     Enum={Font={},ZIndexBehavior={},TextTruncate={},TextXAlignment={}},
 },{__index=getfenv()})
 setfenv(Panel.new,env)
-local editing,equipped=false,{"a","b"}
-local catalog={a=true,b=true,c=true,d=true,e=true}
+local editing,equipped=false,{"a","b","d","e","f"}
+local catalog={a=true,b=true,c=true,d=true,e=true,f=true}
 local function validate(ids)
-    return Lineup.validate(ids,catalog,2,{teamBlock=function()return false end})
+    return Lineup.validate(ids,catalog,5,{teamBlock=function()return false end})
 end
 local launcher=instance()
 launcher.Name="OpenTeams"
@@ -48,7 +48,7 @@ local starts=0
 local _,show=Panel.new({},store,{
     paused=true,start=function() starts+=1 end,
     teamsButton=launcher,
-    capacity=function()return 2 end,
+    capacity=function()return 5 end,
     equipped=function()return equipped end,
     equip=function(ids)equipped=ids;return true end,
     same=Lineup.same, validate=validate,
@@ -67,6 +67,14 @@ assert(starts==0 and launcher.Visible)
 click("OpenTeams")
 assert(editing and controls.Teams.Visible and not launcher.Visible)
 click("Copy")
+for i,id in ipairs(equipped) do
+    local row=controls["Champion"..i]
+    assert(row.Visible and row.Text:find("✓ "..i.."    "..id,1,true))
+end
+click("Champion5")
+assert(controls.Title.Text:find("4/5",1,true))
+click("Champion5")
+assert(controls.Title.Text:find("5/5",1,true))
 controls.TeamName.Text="Raid group"
 click("Save")
 click("Raid")
@@ -78,14 +86,14 @@ click("Slot3")
 assert(controls.TeamName.Text=="Team 3")
 click("Slot5")
 click("Next")
-assert(controls.Champion1.Text:find("e",1,true))
+assert(controls.Champion1.Text:find("f",1,true))
 click("Champion1")
 controls.Search.Text="c"
 click("Champion1")
 click("Save")
 click("Chest")
 click("Equip")
-assert(Lineup.same(equipped,{"e","c"}))
+assert(Lineup.same(equipped,{"f","c"}))
 click("Close")
 assert(not editing and not controls.Teams.Visible and launcher.Visible)
 assert(starts==0)
@@ -97,7 +105,7 @@ click("Close")
 assert(starts==1)
 local restored=Store.new("player1",files,0,0)
 assert(restored:role("raid")==1 and restored:role("chest")==5)
-assert(restored:get(1).name=="Raid group" and Lineup.same(restored:get(1).ids,{"a","b"}))
+assert(restored:get(1).name=="Raid group" and Lineup.same(restored:get(1).ids,{"a","b","d","e","f"}))
 assert(not Store.new("player2",files,0,0):get(1))
 assert(restored:assign("chest",0))
 files.save=function()error("write failed")end

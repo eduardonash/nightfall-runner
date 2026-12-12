@@ -72,8 +72,9 @@ function Panel.new(parent,store,api)
     local prev=button("Previous","‹",198,125,32)
     local pageLabel=widget("TextLabel",panel,"Page","",230,125,52,32)
     local nextPage=button("Next","›",282,125,32)
-    for i=1,4 do
-        rows[i]=button("Champion"..i,"",12,164+(i-1)*35,302)
+    local pageSize=5
+    for i=1,pageSize do
+        rows[i]=widget("TextButton",panel,"Champion"..i,"",12,164+(i-1)*29,302,26)
         rows[i].TextXAlignment=Enum.TextXAlignment.Left
     end
     local raid=button("Raid","",12,310,148)
@@ -95,12 +96,12 @@ function Panel.new(parent,store,api)
             b.Text=(role=="raid" and "Raid" or "Chest").." · "..(assigned==0 and "Off" or "Slot "..assigned)
             highlight(b,assigned==slot)
         end
-        local pages=math.max(1,math.ceil(#filtered/4))
+        local pages=math.max(1,math.ceil(#filtered/pageSize))
         page=math.clamp(page,1,pages)
         pageLabel.Text=page.."/"..pages
         title.Text="Runner teams   ·   "..#ids.."/"..api.capacity()
         for i,b in ipairs(rows) do
-            local entry=filtered[(page-1)*4+i]
+            local entry=filtered[(page-1)*pageSize+i]
             b.Visible=entry~=nil
             if entry then
                 local index=table.find(ids,entry.id)
@@ -163,7 +164,7 @@ function Panel.new(parent,store,api)
     end
     for i,b in ipairs(rows) do
         b.Activated:Connect(function()
-            local entry=filtered[(page-1)*4+i]
+            local entry=filtered[(page-1)*pageSize+i]
             if busy or not entry then return end
             local index=table.find(ids,entry.id)
             if index then table.remove(ids,index)
