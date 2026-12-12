@@ -1109,7 +1109,7 @@ function Performance.new(config,services,api,saved)
     local self={stopped=false,changes=setmetatable({},{__mode="k"}),connections={}}
     local safe=api.safeMode==true
     local clock=api.clock or os.clock
-    local batchSize=safe and 16 or 48
+    local batchSize=safe and 48 or 160
     local capacity=safe and 256 or 512
     local pending,pendingSet={},{}
     local head,tail,count=1,1,0
@@ -1117,10 +1117,14 @@ function Performance.new(config,services,api,saved)
     local rootIndex,stack=1,{}
     local effects={ParticleEmitter=true,Trail=true,Beam=true,Smoke=true,Fire=true,Sparkles=true}
     local function relevant(object)
-        return effects[object.ClassName] or object:IsA("PostEffect") or object:IsA("Light") or not safe and object:IsA("BasePart")
+        return effects[object.ClassName] or object:IsA("PostEffect") or object:IsA("Light")
+            or object:IsA("BasePart") or object:IsA("Decal") or object:IsA("Texture")
+            or object:IsA("Explosion") or object:IsA("Atmosphere")
     end
+    local overflow=false
     local function enqueue(object)
-        if self.stopped or count>=capacity or pendingSet[object] or not relevant(object) then return end
+        if self.stopped or pendingSet[object] or not relevant(object) then return end
+        if count>=capacity then overflow=true;return end
         pending[tail]=object
         pendingSet[object]=true
         tail=tail%capacity+1
@@ -1161,7 +1165,7 @@ function Performance.new(config,services,api,saved)
     end
     local function change(object,property,value)
         local ok,original=pcall(function()return object[property]end)
-        if not ok or original==value then return end
+        if not ok or original==nil or value==nil or original==value then return end
         local properties=self.changes[object]
         if properties and properties[property] then return end
         if pcall(function()object[property]=value end) then
@@ -1171,26 +1175,59 @@ function Performance.new(config,services,api,saved)
     end
     function self:apply(object)
         if self.stopped or not config.BoostFPS or not object.Parent then return end
-        if not safe and object:IsA("BasePart") then change(object,"CastShadow",false) end
-        if not safe and object:IsA("MeshPart") then change(object,"RenderFidelity",api.meshPerformance) end
-        if object:IsA("ParticleEmitter") then
-            change(object,"Enabled",false)
-            if not safe then
-                change(object,"Transparency",api.hiddenParticles)
-                pcall(function()object:Clear()end)
+        if not relevant(object) then return end
+        if services.players then
+            local parent=object.Parent
+            while parent and parent~=services.world and parent~=services.lighting do
+                if parent:IsA("Model") and services.players:GetPlayerFromCharacter(parent) then return end
+                if parent:HasTag("Chest") then return end
+                parent=parent.Parent
             end
-        elseif object:IsA("Trail") or object:IsA("Beam") or object:IsA("Smoke") or object:IsA("Fire") or object:IsA("Sparkles") or object:IsA("PostEffect") then
+            if object:HasTag("Chest") then return end
+        end
+        if object:IsA("BasePart") then
+            change(object,"CastShadow",false)
+            change(object,"Reflectance",0)
+            if not object:IsA("Terrain") then change(object,"Material",api.smooth) end
+            if not safe and object:IsA("MeshPart") then change(object,"RenderFidelity",api.meshPerformance) end
+        elseif object:IsA("Decal") or object:IsA("Texture") then
+            change(object,"Transparency",1)
+        elseif object:IsA("Explosion") then
+            change(object,"Visible",false)
+        elseif object:IsA("Atmosphere") then
+            change(object,"Density",0)
+            change(object,"Haze",0)
+            change(object,"Glare",0)
+        elseif effects[object.ClassName] or object:IsA("PostEffect") then
             change(object,"Enabled",false)
         elseif object:IsA("Light") then change(object,"Shadows",false) end
     end
     if config.BoostFPS then
         change(services.lighting,"GlobalShadows",false)
+        change(services.lighting,"FogEnd",9e9)
+        if services.terrain then
+            for _,field in ipairs({"WaterWaveSize","WaterWaveSpeed","WaterReflectance","WaterTransparency"}) do
+                change(services.terrain,field,0)
+            end
+        end
+        if api.quality and not safe then
+            local ok,rendering,low=pcall(api.quality)
+            if ok and rendering then
+                self.rendering=rendering
+                change(rendering,"QualityLevel",low)
+            end
+        end
         for _,root in ipairs({services.world,services.lighting})do
             table.insert(self.connections,root.DescendantAdded:Connect(enqueue))
         end
     end
     function self:step()
-        if self.stopped then return 0 end
+        if self.stopped or not config.BoostFPS then return 0 end
+        if count==0 and not stack[1] and not roots[rootIndex] then
+            if not overflow then return 0 end
+            roots={services.world,services.lighting}
+            rootIndex,overflow=1,false
+        end
         local processed=0
         local deadline=clock()+(safe and 0.001 or 0.002)
         local preferPending=true
@@ -1226,13 +1263,14 @@ function Performance.new(config,services,api,saved)
         for object,properties in pairs(self.changes)do
             for property,values in pairs(properties)do
                 pcall(function()
-                    if property=="Transparency" or object[property]==values.applied then object[property]=values.original end
+                    if object[property]==values.applied then object[property]=values.original end
                 end)
             end
             restored+=1
             if restored%32==0 and api.pause then api.pause() end
         end
         table.clear(self.changes)
+        self.rendering=nil
         if self.appliedFPS and type(api.setFPS)=="function" then
             local ok,current=false,nil
             if type(api.getFPS)=="function" then ok,current=pcall(api.getFPS)end
@@ -1477,11 +1515,11 @@ local defaults = {
     RaidTeamSlot = 0, ChestTeamSlot = 0,
     Enabled = true, PreferHoliday = true, TargetRaid = "Auto", RaidTier = "Auto", FarmWhileCapped = "Off",
     AutoRetry = true, OneRaidPrivateServerTest = false, OneRaidFarmTest = false,
-    BoostFPS = true, FPSCap = 30, MobileSafeMode = true,
+    BoostFPS = true, FPSCap = 0,
     AutoAbilities = true,
     AbilitiesOnGuardBreak = false,
-    CollectRaidChests = true, UseChestKeys = true, PreferredCard = "Auto",
-    Disable3DRendering = true, BlackScreenOverlay = true, WebhookURL = "",
+    UseChestKeys = true, PreferredCard = "Auto",
+    BlackScreenOverlay = true, WebhookURL = "",
     WebhookRewardEmojis = {},
 }
 local config = {}
@@ -1507,8 +1545,8 @@ local oneRaidTest = config.OneRaidPrivateServerTest or config.OneRaidFarmTest
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
-local mobileSafe = config.MobileSafeMode and isTouch
-local state = { version="0.9.1", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local mobileSafe = isTouch and not inputService.MouseEnabled
+local state = { version="0.9.2", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -1699,9 +1737,10 @@ delivery = embedded.Delivery().new(state, config.WebhookURL, request or http_req
     { rates=Session.rates, number=Session.number, info=resourceInfo, emojis=config.WebhookRewardEmojis },
     {journal=sendJournal,changed=function()checkpoint(true)end})
 if saved and saved.accountingVersion == 2 and saved.delivery then delivery:restore(saved.delivery) end
-performance=embedded.Performance().new(config,{world=workspace,lighting=game:GetService("Lighting")},{
+performance=embedded.Performance().new(config,{world=workspace,lighting=game:GetService("Lighting"),players=Players,terrain=workspace:FindFirstChildOfClass("Terrain")},{
     setFPS=setfpscap or environment.set_fps_cap,getFPS=getfpscap or environment.get_fps_cap,
-    meshPerformance=Enum.RenderFidelity.Performance,hiddenParticles=NumberSequence.new(1),safeMode=mobileSafe,pause=task.wait,
+    meshPerformance=Enum.RenderFidelity.Performance,smooth=Enum.Material.SmoothPlastic,safeMode=mobileSafe,pause=task.wait,
+    quality=function() return settings().Rendering,Enum.QualityLevel.Level01 end,
 },saved and saved.performance)
 state.performanceNote=performance.warning
 local function discardOverlay(reason)
@@ -1830,9 +1869,22 @@ end
 local overlayOK,createdOverlay=pcall(embedded.Overlay().new,player,function()state.setGameVisible(not state.gameVisible)end,config,resourceInfo,Session.rates,invite)
 if overlayOK then overlay=createdOverlay else state.overlayError=tostring(createdOverlay);note("Overlay unavailable; raids continue") end
 local visuals = saved and saved.visuals
-applyView(visuals and visuals.disableRendering == true or not visuals and config.Disable3DRendering,
-    visuals and visuals.blackScreen == true or not visuals and config.BlackScreenOverlay)
+local startHidden = visuals and visuals.blackScreen == true or not visuals and config.BlackScreenOverlay
+applyView(startHidden,startHidden)
 local function connect(signal, callback) table.insert(connections, signal:Connect(callback)) end
+if config.BoostFPS then
+    connect(RunService.Heartbeat,function()
+        if not performance or state.stopped then return end
+        local ok,message=pcall(performance.step,performance)
+        if not ok then
+            local failed=performance
+            performance=nil
+            state.performanceNote="Visual optimization disabled after an error"
+            state.performanceError=tostring(message)
+            pcall(failed.destroy,failed)
+        end
+    end)
+end
 connect(player.OnTeleport,function(teleportState)
     if teleportState==Enum.TeleportState.Started then
         note("Teleport started; saving session")
@@ -2091,7 +2143,7 @@ local function chooseCard(offered)
 end
 
 local function buyKeyIfAvailable()
-    if not config.CollectRaidChests or not config.UseChestKeys then return false end
+    if not config.UseChestKeys then return false end
     if Weekly.keyCount(F.peek(Offers.Keys)) > 0 then return false end
     local items, purchases = read("Items") or {}, read("MerchantWeeklyBuys") or {}
     for merchantId, merchant in pairs(Merchants.getAll()) do
@@ -2111,7 +2163,6 @@ local function buyKeyIfAvailable()
 end
 
 local function collectChest(root)
-    if not config.CollectRaidChests then return false end
     local items = read("Items") or {}
     for _, model in ipairs(workspace:QueryDescendants("Model.Chest, BasePart.Chest")) do
         local id = model:GetAttribute("ChestId")
@@ -2640,15 +2691,6 @@ task.spawn(function()
     while not state.stopped do
         if type(environment.Config) == "table" and environment.Config.Enabled == false then state.stop("Disabled in Config"); break end
         local now = os.clock()
-        if performance then
-            local ok,message=pcall(performance.step,performance)
-            if not ok then
-                pcall(performance.destroy,performance)
-                performance=nil
-                state.performanceNote="Visual optimization disabled after an error"
-                state.performanceError=tostring(message)
-            end
-        end
         if now>=nextCheckpoint then checkpoint(true); nextCheckpoint=now+2 end
         delivery:tick(now)
         if now >= state.nextAction then

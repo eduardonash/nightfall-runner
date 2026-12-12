@@ -11,11 +11,11 @@ local defaults = {
     RaidTeamSlot = 0, ChestTeamSlot = 0,
     Enabled = true, PreferHoliday = true, TargetRaid = "Auto", RaidTier = "Auto", FarmWhileCapped = "Off",
     AutoRetry = true, OneRaidPrivateServerTest = false, OneRaidFarmTest = false,
-    BoostFPS = true, FPSCap = 30, MobileSafeMode = true,
+    BoostFPS = true, FPSCap = 0,
     AutoAbilities = true,
     AbilitiesOnGuardBreak = false,
-    CollectRaidChests = true, UseChestKeys = true, PreferredCard = "Auto",
-    Disable3DRendering = true, BlackScreenOverlay = true, WebhookURL = "",
+    UseChestKeys = true, PreferredCard = "Auto",
+    BlackScreenOverlay = true, WebhookURL = "",
     WebhookRewardEmojis = {},
 }
 local config = {}
@@ -41,8 +41,8 @@ local oneRaidTest = config.OneRaidPrivateServerTest or config.OneRaidFarmTest
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
-local mobileSafe = config.MobileSafeMode and isTouch
-local state = { version="0.9.1", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local mobileSafe = isTouch and not inputService.MouseEnabled
+local state = { version="0.9.2", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -233,9 +233,10 @@ delivery = embedded.Delivery().new(state, config.WebhookURL, request or http_req
     { rates=Session.rates, number=Session.number, info=resourceInfo, emojis=config.WebhookRewardEmojis },
     {journal=sendJournal,changed=function()checkpoint(true)end})
 if saved and saved.accountingVersion == 2 and saved.delivery then delivery:restore(saved.delivery) end
-performance=embedded.Performance().new(config,{world=workspace,lighting=game:GetService("Lighting")},{
+performance=embedded.Performance().new(config,{world=workspace,lighting=game:GetService("Lighting"),players=Players,terrain=workspace:FindFirstChildOfClass("Terrain")},{
     setFPS=setfpscap or environment.set_fps_cap,getFPS=getfpscap or environment.get_fps_cap,
-    meshPerformance=Enum.RenderFidelity.Performance,hiddenParticles=NumberSequence.new(1),safeMode=mobileSafe,pause=task.wait,
+    meshPerformance=Enum.RenderFidelity.Performance,smooth=Enum.Material.SmoothPlastic,safeMode=mobileSafe,pause=task.wait,
+    quality=function() return settings().Rendering,Enum.QualityLevel.Level01 end,
 },saved and saved.performance)
 state.performanceNote=performance.warning
 local function discardOverlay(reason)
@@ -364,9 +365,22 @@ end
 local overlayOK,createdOverlay=pcall(embedded.Overlay().new,player,function()state.setGameVisible(not state.gameVisible)end,config,resourceInfo,Session.rates,invite)
 if overlayOK then overlay=createdOverlay else state.overlayError=tostring(createdOverlay);note("Overlay unavailable; raids continue") end
 local visuals = saved and saved.visuals
-applyView(visuals and visuals.disableRendering == true or not visuals and config.Disable3DRendering,
-    visuals and visuals.blackScreen == true or not visuals and config.BlackScreenOverlay)
+local startHidden = visuals and visuals.blackScreen == true or not visuals and config.BlackScreenOverlay
+applyView(startHidden,startHidden)
 local function connect(signal, callback) table.insert(connections, signal:Connect(callback)) end
+if config.BoostFPS then
+    connect(RunService.Heartbeat,function()
+        if not performance or state.stopped then return end
+        local ok,message=pcall(performance.step,performance)
+        if not ok then
+            local failed=performance
+            performance=nil
+            state.performanceNote="Visual optimization disabled after an error"
+            state.performanceError=tostring(message)
+            pcall(failed.destroy,failed)
+        end
+    end)
+end
 connect(player.OnTeleport,function(teleportState)
     if teleportState==Enum.TeleportState.Started then
         note("Teleport started; saving session")
@@ -625,7 +639,7 @@ local function chooseCard(offered)
 end
 
 local function buyKeyIfAvailable()
-    if not config.CollectRaidChests or not config.UseChestKeys then return false end
+    if not config.UseChestKeys then return false end
     if Weekly.keyCount(F.peek(Offers.Keys)) > 0 then return false end
     local items, purchases = read("Items") or {}, read("MerchantWeeklyBuys") or {}
     for merchantId, merchant in pairs(Merchants.getAll()) do
@@ -645,7 +659,6 @@ local function buyKeyIfAvailable()
 end
 
 local function collectChest(root)
-    if not config.CollectRaidChests then return false end
     local items = read("Items") or {}
     for _, model in ipairs(workspace:QueryDescendants("Model.Chest, BasePart.Chest")) do
         local id = model:GetAttribute("ChestId")
@@ -1174,15 +1187,6 @@ task.spawn(function()
     while not state.stopped do
         if type(environment.Config) == "table" and environment.Config.Enabled == false then state.stop("Disabled in Config"); break end
         local now = os.clock()
-        if performance then
-            local ok,message=pcall(performance.step,performance)
-            if not ok then
-                pcall(performance.destroy,performance)
-                performance=nil
-                state.performanceNote="Visual optimization disabled after an error"
-                state.performanceError=tostring(message)
-            end
-        end
         if now>=nextCheckpoint then checkpoint(true); nextCheckpoint=now+2 end
         delivery:tick(now)
         if now >= state.nextAction then

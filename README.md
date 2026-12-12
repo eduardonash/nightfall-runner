@@ -1,5 +1,9 @@
 # Nightfall Runner
 
+## 0.9.2 · December 12, 2026
+
+Use `BlackScreenOverlay` for both the black statistics screen and desktop GPU saving. The existing view button still switches modes. Eligible raid chests are always collected. Keep `UseChestKeys = false` for free chests only. Touch protection is automatic. Older loaders with a 30 FPS cap keep that explicit limit until you change it to zero.
+
 ## 0.9.1 · December 12, 2026
 
 Open **Teams** directly below **Private server link** in the upper-right control stack. The small panel works with the game visible or hidden. Opening it pauses new overworld departures while you edit. An active raid continues.
@@ -37,16 +41,13 @@ getgenv().Config = {
     RaidTier = "Auto",              -- Auto or an exact unlocked tier, e.g. 6 or "6". 0 = introductory.
     AutoRetry = true,              -- Native retries when PreferHoliday is false.
     FarmWhileCapped = "Off",       -- Off, Current, or an unlocked world name such as Curse City.
-    BoostFPS = true,               -- Reversible reduction of visual effects, shadows and mesh detail.
-    FPSCap = 30,                   -- 0 leaves the current frame limit unchanged.
-    MobileSafeMode = true,         -- Touch clients: skip rendering/FPS hooks and mesh edits.
+    BoostFPS = true,               -- Reduce visual detail and effects in small batches.
+    FPSCap = 0,                   -- 0 leaves the current frame limit unchanged.
     AutoAbilities = true,          -- Activate ready champion abilities.
     AbilitiesOnGuardBreak = false, -- True: only cast against an engaged enemy with broken guard.
-    CollectRaidChests = true,      -- Open eligible raid chests.
     UseChestKeys = true,           -- False: free chests only; preserve owned keys.
     PreferredCard = "Auto", -- Automatic ranking; a card ID only breaks equal-score ties.
-    Disable3DRendering = true,      -- Mobile safe mode leaves rendering unchanged.
-    BlackScreenOverlay = true,     -- Status and statistics only.
+    BlackScreenOverlay = true,     -- Black stats view and GPU saving where supported.
     WebhookURL = "",                -- Optional Discord webhook.
     WebhookRewardEmojis = {},      -- Optional server emoji codes keyed by item ID.
 }
@@ -63,7 +64,7 @@ With `PreferHoliday = true`, the runner returns to the world after each run to r
 
 Auto raid selection examines the offered raids in their game-provided order and picks the first one the equipped team is eligible to enter. It checks raid access, quest and boss unlocks, and team restrictions. Auto tier selection starts at the highest unlocked tier and works downward until the native enemy level is no higher than the weakest equipped champion. For the current level curve, a weakest champion at level 39 can select tier 4 (level 35 enemies), while tier 5 (level 40) is above that estimate.
 
-It enters the raid, targets enemies and bosses, optionally activates ready abilities and collects eligible chests, votes for stage cards and readies subsequent stages. `AutoRetry = true` requests the native result-screen retry after a win, preserving the same raid and tier instead of making another world/lobby round trip. With Auto tier, a defeat returns to the world to apply the lower-tier ceiling. A fixed tier retries that same tier after defeats. `AutoRetry = false` always returns to the world and re-evaluates raid/tier selection. After requesting retry, the runner looks for a visible English retry/restart/replay confirmation containing an affirmative and a cancel/no button. It activates that confirmation once using executor UI signals, excludes purchase/cost/key prompts, and gives the confirmed retry a fresh 30-second window. If confirmation cannot be activated or no new run starts, the existing world-route fallback remains. UI activation requires `firesignal` or compatible `getconnections` support. A new in-place run resets its inventory baseline, chest claims and stage-vote state; session totals and webhook deduplication remain intact. `PreferredCard` defaults to `"Auto"`. Every offered card is ranked using equipped champion classes and base-kit mechanics, remaining enemy threats, elemental matchups, current champion health, previously selected cards and proximity to the boss. A card ID in `PreferredCard` only breaks equal-score ties; it no longer forces that card. This is a contextual heuristic, not a guarantee of mathematically optimal play. Trait-specific kit changes are not included in the team profile. The latest decision and reason are available at `getgenv().NightfallRunner.cardDecision`. `AutoAbilities`, `CollectRaidChests` and `UseChestKeys` control their corresponding actions. Disabling key use still permits free chests and disables key purchases.
+It enters the raid, targets enemies and bosses, collects eligible chests and optionally activates ready abilities, votes for stage cards and readies subsequent stages. `AutoRetry = true` requests the native result-screen retry after a win, preserving the same raid and tier instead of making another world/lobby round trip. With Auto tier, a defeat returns to the world to apply the lower-tier ceiling. A fixed tier retries that same tier after defeats. `AutoRetry = false` always returns to the world and re-evaluates raid/tier selection. After requesting retry, the runner looks for a visible English retry/restart/replay confirmation containing an affirmative and a cancel/no button. It activates that confirmation once using executor UI signals, excludes purchase/cost/key prompts, and gives the confirmed retry a fresh 30-second window. If confirmation cannot be activated or no new run starts, the existing world-route fallback remains. UI activation requires `firesignal` or compatible `getconnections` support. A new in-place run resets its inventory baseline, chest claims and stage-vote state; session totals and webhook deduplication remain intact. `PreferredCard` defaults to `"Auto"`. Every offered card is ranked using equipped champion classes and base-kit mechanics, remaining enemy threats, elemental matchups, current champion health, previously selected cards and proximity to the boss. A card ID in `PreferredCard` only breaks equal-score ties; it no longer forces that card. This is a contextual heuristic, not a guarantee of mathematically optimal play. Trait-specific kit changes are not included in the team profile. The latest decision and reason are available at `getgenv().NightfallRunner.cardDecision`. `AutoAbilities` and `UseChestKeys` control their corresponding actions. Disabling key use still permits free chests and disables key purchases.
 
 Raid entry is free in the verified game version. Challenge keys open reward chests. The runner uses free chests and owned keys. It also checks for affordable game-currency merchant offers for challenge keys, respecting stock limits. The verified merchant catalog currently has no such offer. Robux product purchases require separate user interaction.
 
@@ -79,13 +80,13 @@ Set `getgenv().Config.Enabled = false` or run `getgenv().NightfallRunner.stop()`
 
 Raid entry and return use different Roblox places. The runner queues its loader for each teleport and checkpoints counters, totals and pending reports in the executor's local file storage. A session token prevents an older queued copy from restarting after a manual stop or re-execution. New manual executions start a fresh session.
 
-`BoostFPS = true` gradually disables cosmetic effects and shadows. Startup walks the scene in small batches instead of requesting a full descendant list; new objects enter a bounded queue instead of creating individual tasks. Each runner iteration processes at most 48 objects on desktop or 16 in mobile safe mode, with a time check between objects. Excess queued cosmetic work is skipped. It preserves geometry, collisions, characters, chests and scripts. Stopping releases pending work and restores changed properties in batches.
+`BoostFPS = true` reduces shadows, reflections, surface detail, water effects, fog, atmosphere, particles, explosions and post-processing. Desktop also attempts lower rendering quality and mesh fidelity when writable. The optimizer processes up to 160 objects or roughly 2 ms per desktop frame, and 48 objects or roughly 1 ms on touch devices. A bounded queue handles new effects and schedules a catch-up pass after overflow. It skips player characters and tagged chests, leaves physics alone and restores unchanged overrides on stop.
 
-`MobileSafeMode = true` is the default and applies when Roblox reports `UserInputService.TouchEnabled`. It leaves native 3D rendering and executor FPS controls untouched, even when `Disable3DRendering` or `FPSCap` is configured. It also avoids changing mesh fidelity, part shadow flags and particle transparency or clearing particle buffers. Cosmetic emitters, trails and post-processing can still be disabled gradually. The black overlay and show/hide button continue to work; button captions reflect whether rendering was actually disabled. `MobileSafeMode = false` permits the normal rendering/FPS controls on touch clients. Touch support is a conservative input-capability check, not an exact operating-system detector.
+Touch devices without a mouse use smaller batches and skip native 3D, frame cap, graphics quality and mesh fidelity controls. They still get the black stats view, the same view button and the visual optimizations. A touch laptop with a mouse follows the desktop path.
 
 Hidden overlays skip their refresh and formatting work. Visible summaries update at most once per second and write only changed values. Overlay creation, view changes and refresh errors are isolated from raid automation; a failed overlay is removed and rendering disabled by the runner is restored when possible. Visual optimization errors disable that optimizer while the raid loop continues. `getgenv().NightfallRunner.snapshot()` exposes `mobileSafe`, `overlayError` and `performanceError` for diagnosis. These changes passed simulated workload and UI tests; the reported mobile crash has not been reproduced on the affected device.
 
-Outside mobile safe mode, `FPSCap` defaults to 30 for unattended running. Set another positive integer up to 1000, or use 0 to leave the current cap untouched. A positive limit requires executor `setfpscap` support. The original cap is retained through raid teleports and restored on stop when `getfpscap` is available; otherwise stopping removes the custom limit. Unsupported FPS controls are reported without stopping raid automation.
+On desktop, `FPSCap` defaults to 0. Set a positive integer up to 1000, or use 0 to leave the current cap untouched. A positive limit requires executor `setfpscap` support. The original cap is retained through raid teleports and restored on stop when `getfpscap` is available; otherwise stopping removes the custom limit. Unsupported FPS controls are reported without stopping raid automation.
 
 ## Runtime
 

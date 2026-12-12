@@ -6,7 +6,6 @@ getgenv().Config = {
     RaidTier = "Auto",
     AutoRetry = false,
     FarmWhileCapped = "Off",
-    Disable3DRendering = false,
     BlackScreenOverlay = false,
 }
 

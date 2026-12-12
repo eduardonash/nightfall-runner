@@ -37,13 +37,31 @@ local function drain(mode)
     error("Optimization queue did not drain")
 end
 local settings={BoostFPS=true,FPSCap=30}
-local mode=Performance.new(settings,{world=world,lighting=lighting},api)
+api.smooth="SmoothPlastic"
+local quality={QualityLevel="Auto"}
+api.quality=function()return quality,"Low" end
+local terrain={WaterWaveSize=1,WaterWaveSpeed=5,WaterReflectance=0.5,WaterTransparency=0.6}
+lighting.FogEnd=400
+mesh.Material="Metal"
+mesh.Reflectance=0.5
+local mode=Performance.new(settings,{world=world,lighting=lighting,terrain=terrain},api)
 assert(reads==0 and mesh.RenderFidelity=="Precise" and particle.Enabled,"Startup work must be incremental")
 assert(cap==30 and mode:checkpoint().originalFPS==144)
 drain(mode)
 assert(mesh.RenderFidelity=="Performance" and not mesh.CastShadow)
 assert(mesh.CanCollide and mesh.MeshId=="asset" and mesh.Transparency==0 and ui.Visible)
-assert(not particle.Enabled and particle.Transparency=="hidden" and particle.cleared)
+assert(not particle.Enabled and particle.Transparency=="original" and not particle.cleared)
+assert(mesh.Material=="SmoothPlastic" and mesh.Reflectance==0 and terrain.WaterWaveSize==0)
+assert(quality.QualityLevel=="Low" and lighting.FogEnd>400)
+local atmosphere=object("Atmosphere",{Density=0.4,Glare=1,Haze=2})
+local decal=object("Decal",{Transparency=0.1})
+local explosion=object("Explosion",{Visible=true})
+lighting.DescendantAdded:fire(atmosphere)
+world.DescendantAdded:fire(decal)
+world.DescendantAdded:fire(explosion)
+drain(mode)
+assert(atmosphere.Density==0 and atmosphere.Haze==0 and decal.Transparency==1 and not explosion.Visible)
+decal.Transparency=0.7
 assert(not post.Enabled and not lighting.GlobalShadows)
 local beam=object("Beam",{Enabled=true})
 world.DescendantAdded:fire(beam)
@@ -51,6 +69,9 @@ assert(beam.Enabled,"Spawned objects must wait for a bounded step")
 mode:step()
 assert(not beam.Enabled)
 mode:destroy()
+assert(mesh.Material=="Metal" and mesh.Reflectance==0.5 and quality.QualityLevel=="Auto")
+assert(terrain.WaterWaveSize==1 and terrain.WaterTransparency==0.6 and lighting.FogEnd==400)
+assert(atmosphere.Density==0.4 and explosion.Visible and decal.Transparency==0.7)
 assert(cap==144 and lighting.GlobalShadows and mesh.CastShadow and mesh.RenderFidelity=="Precise")
 assert(particle.Enabled and particle.Transparency=="original" and beam.Enabled and post.Enabled)
 local later=object("Beam",{Enabled=true})
@@ -86,10 +107,10 @@ end
 assert(safe:pendingCount()==256,"Spawn backlog must stay bounded")
 world.DescendantAdded:fire(burst[1])
 assert(safe:pendingCount()==256,"Duplicate events must not expand the queue")
-assert(safe:step()==16,"Mobile work must stay within the batch limit")
+assert(safe:step()==48,"Mobile work must stay within the batch limit")
 drain(safe)
 assert(hookCalls==0 and safe.appliedFPS==nil)
-assert(mesh.RenderFidelity=="Precise" and mesh.CastShadow,"Mobile mode must leave mesh fidelity and part properties alone")
+assert(mesh.RenderFidelity=="Precise" and not mesh.CastShadow and quality.QualityLevel=="Auto")
 assert(not particle.Enabled and particle.Transparency=="original" and not particle.cleared,"Mobile mode must avoid particle clearing and transparency rewrites")
 local detached=object("Beam",{Enabled=true})
 world.DescendantAdded:fire(detached)
@@ -105,4 +126,34 @@ safeAPI.clock=function()ticks+=0.0006;return ticks end
 local timed=Performance.new(settings,{world=world,lighting=lighting},safeAPI)
 assert(timed:step()==1,"The time budget must stop a batch before its object limit")
 timed:destroy()
+local scene=object("Workspace",{DescendantAdded=signal()})
+local character=object("Model")
+local chest=object("Model")
+character.Parent=scene
+chest.Parent=scene
+function chest:HasTag(name) return name=="Chest" end
+local players={GetPlayerFromCharacter=function(_,model) return model==character end}
+local protected=Performance.new(settings,{world=scene,lighting=object("Lighting",{DescendantAdded=signal()}),players=players},safeAPI)
+local face=object("Decal",{Transparency=0})
+face.Parent=character
+local marker=object("Beam",{Enabled=true})
+marker.Parent=chest
+protected:apply(face)
+protected:apply(marker)
+assert(face.Transparency==0 and marker.Enabled)
+protected:destroy()
+
+safeAPI.clock=function()return 0 end
+local overflow=Performance.new(settings,{world=scene,lighting=lighting},safeAPI)
+drain(overflow)
+for i=1,600 do
+    local effect=object("Beam",{Enabled=true})
+    table.insert(scene.children,effect)
+    scene.DescendantAdded:fire(effect)
+end
+assert(overflow:pendingCount()==256)
+drain(overflow)
+assert(not scene.children[600].Enabled,"A burst must trigger a catch-up pass")
+overflow:destroy()
+assert(scene.children[600].Enabled)
 print("Incremental optimization, bounded spawn work, mobile hook exclusions, time budgets and restoration checks passed")
