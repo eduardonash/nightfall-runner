@@ -16,4 +16,13 @@ order = Session.raidOrder(offers, base, "marines", true, true)
 assert(#order == 0)
 order = Session.raidOrder(offers, base, "Holiday Raid", true, true)
 assert(order[1] == event)
+local christmas = {baseId = "christmas"}
+local function localizedBase(id)
+    return {displayName = id == "christmas" and "Winter Festival" or "Curse City"}
+end
+local rotation = {normal, christmas}
+order, count, present = Session.raidOrder(rotation, localizedBase, "curse_city", true, false)
+assert(present and count == 1 and order[1] == christmas and order[2] == normal)
+order, count, present = Session.raidOrder(rotation, localizedBase, "Auto", true, true)
+assert(present and count == 0 and #order == 1 and order[1] == normal)
 print("Holiday tests passed")

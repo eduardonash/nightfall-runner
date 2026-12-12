@@ -13,7 +13,7 @@ function Session.raidOrder(offers, getBase, target, preferHoliday, alreadyPlayed
     for _, pair in ipairs(offers) do
         local id = normalize(pair.baseId)
         local name = normalize(getBase(pair.baseId).displayName)
-        local holiday = id:find("holiday", 1, true) or name:find("holiday", 1, true)
+        local holiday = id == "christmas" or id:find("holiday", 1, true) or name:find("holiday", 1, true)
         if preferHoliday and holiday and desired ~= id and desired ~= name then
             present = true
             if not alreadyPlayed then table.insert(priority, pair) end

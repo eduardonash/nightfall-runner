@@ -30,7 +30,7 @@ getgenv().Config.RaidTier = tonumber(getgenv().Config.RaidTier) or getgenv().Con
 loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/main/NightfallRaid.luau"))()
 ```
 
-With `PreferHoliday = true`, the runner returns to the world after each run to refresh offers, overriding native retries. It tries eligible raids containing “Holiday” in their ID or name first, using your RaidTier. After one attempt it resumes TargetRaid until a nonempty offer list omits Holiday and it appears again. Explicitly targeting the Holiday ID or display name keeps it selected. Set `PreferHoliday = false` for the original retry behavior.
+With `PreferHoliday = true`, the runner returns to the world after each run to refresh offers, overriding native retries. It checks the regular offer list only. The separate EventRaid menu has not been tested for automatic entry. It prioritizes eligible offers with ID `christmas` or containing “Holiday” in their ID or name first, using your RaidTier. After one attempt it resumes TargetRaid until a nonempty offer list omits Holiday and it appears again. Explicitly targeting the Holiday ID or display name keeps it selected. Set `PreferHoliday = false` for the original retry behavior.
 
 `TargetRaid` selects the raid: `"Auto"`, `"marines"` / `"Marines"`, or `"curse_city"` / `"Curse City"`. The selected raid must be offered and satisfy the game's unlock and team restrictions. An unavailable selection displays its reason and waits.
 
