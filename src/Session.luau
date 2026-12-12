@@ -16,7 +16,7 @@ function Session.holidayWins(label)
     end
 end
 
-function Session.raidOrder(offers, getBase, target, preferHoliday, alreadyPlayed, eventWins)
+function Session.raidOrder(offers, getBase, target, preferHoliday, eventWins, regularCapped)
     local function normalize(value)
         return (value:lower():gsub("[%W_]", ""))
     end
@@ -27,11 +27,10 @@ function Session.raidOrder(offers, getBase, target, preferHoliday, alreadyPlayed
         local id = normalize(pair.baseId)
         local name = normalize(getBase(pair.baseId).displayName)
         local holiday = id == "christmas" or id:find("holiday", 1, true) or name:find("holiday", 1, true)
-        if holiday and eventWins == 0 then
+        if holiday and eventWins == 0 or not holiday and regularCapped then continue end
+        if holiday and (preferHoliday or desired == id or desired == name) then
             present = true
-        elseif preferHoliday and holiday and desired ~= id and desired ~= name then
-            present = true
-            if not alreadyPlayed then table.insert(priority, pair) end
+            table.insert(priority, pair)
         elseif desired == "auto" or desired == id or desired == name then
             table.insert(regular, pair)
         end

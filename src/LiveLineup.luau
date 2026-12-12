@@ -7,7 +7,8 @@ function Lineup.same(a,b)
     return true
 end
 
-function Lineup.withTeam(target, temporary, current, equip, action)
+function Lineup.withTeam(target, temporary, current, equip, action, locked)
+    if temporary and locked then return action() end
     local previous = current()
     if not previous or #previous == 0 then return false, "Waiting for equipped team" end
     if Lineup.same(previous,target) then return action() end

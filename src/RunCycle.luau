@@ -32,13 +32,19 @@ function Cycle.cooldownRemaining(untilTime, now)
     return type(untilTime) == "number" and math.max(0, math.ceil(untilTime - now)) or 0
 end
 
-function Cycle.allowanceLeft(raid, allowance, now)
+function Cycle.allowanceLeft(raid, allowance, now, base)
+    if raid.allowanceWins then return raid.allowanceLeft(base,allowance,math.floor(now)) end
     if type(raid.allowanceLeft) == "function" and type(allowance) == "table" then
         return raid.allowanceLeft(allowance, math.floor(now))
     end
 end
 
-function Cycle.allowanceWait(raid, allowance, now)
+function Cycle.allowanceWait(raid, allowance, now, base)
+    if raid.allowanceWins and raid.allowanceWait then
+        local seconds=raid.allowanceWait(base,allowance,math.floor(now))
+        if seconds>0 then return seconds,math.floor(now)+seconds end
+        return 0
+    end
     local period = raid.ALLOWANCE_PERIOD_SECONDS
     if type(period) ~= "number" or period <= 0 or Cycle.allowanceLeft(raid, allowance, now) ~= 0 then
         return 0

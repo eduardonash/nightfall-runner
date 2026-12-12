@@ -4,33 +4,54 @@ local function base(id)
     return {displayName = id == "winter" and "Holiday Raid" or "Curse City"}
 end
 local offers = {normal, event}
-local order, count, present = Session.raidOrder(offers, base, "Curse City", true, false)
+local order, count, present = Session.raidOrder(offers, base, "Curse City", true, 24)
 assert(present and count == 1 and order[1] == event and order[2] == normal)
-order, count, present = Session.raidOrder(offers, base, "Auto", true, true)
-assert(present and count == 0 and #order == 1 and order[1] == normal)
-order, count, present = Session.raidOrder({normal}, base, "Auto", true, true)
+order, count, present = Session.raidOrder(offers, base, "Auto", true, 23)
+assert(present and count == 1 and #order == 2 and order[1] ~= normal)
+order, count, present = Session.raidOrder({normal}, base, "Auto", true, 23)
 assert(not present and order[1] == normal)
-order = Session.raidOrder(offers, base, "Auto", false, false)
+order = Session.raidOrder(offers, base, "Auto", false, 23)
 assert(order[1] == normal and order[2] == event)
-order = Session.raidOrder(offers, base, "marines", true, true)
-assert(#order == 0)
-order = Session.raidOrder(offers, base, "Holiday Raid", true, true)
+order = Session.raidOrder(offers, base, "marines", true, 23)
+assert(#order == 1 and order[1] == event)
+order = Session.raidOrder(offers, base, "Holiday Raid", true, 23)
 assert(order[1] == event)
 local christmas = {baseId = "christmas"}
 local function localizedBase(id)
     return {displayName = id == "christmas" and "Winter Festival" or "Curse City"}
 end
 local rotation = {normal, christmas}
-order, count, present = Session.raidOrder(rotation, localizedBase, "curse_city", true, false)
+order, count, present = Session.raidOrder(rotation, localizedBase, "curse_city", true, 24)
 assert(present and count == 1 and order[1] == christmas and order[2] == normal)
-order, count, present = Session.raidOrder(rotation, localizedBase, "Auto", true, true)
-assert(present and count == 0 and #order == 1 and order[1] == normal)
+order, count, present = Session.raidOrder(rotation, localizedBase, "Auto", true, 23)
+assert(present and count == 1 and #order == 2 and order[1] ~= normal)
 assert(Session.holidayWins(" 0 / 25 ") == 0)
 assert(Session.holidayWins("15/25") == 15)
 assert(Session.holidayWins("26/25") == nil)
 assert(Session.holidayWins("15:00") == nil)
-order = Session.raidOrder(rotation, localizedBase, "Auto", true, false, 0)
+order = Session.raidOrder(rotation, localizedBase, "Auto", true, 0)
 assert(#order==1 and order[1]==normal)
-order = Session.raidOrder(rotation, localizedBase, "christmas", true, false, 0)
+order = Session.raidOrder(rotation, localizedBase, "christmas", true, 0)
 assert(#order==0)
 print("Holiday tests passed")
+local Cycle=require("../src/RunCycle")
+local Lineup=require("../src/LiveLineup")
+local raid={}
+function raid.allowanceWins(id) return id=="christmas" and 25 or 15 end
+function raid.allowanceLeft(id,data,now) return raid.allowanceWins(id)-(data and data.used or 0) end
+function raid.allowanceWait(id,data,now) return raid.allowanceLeft(id,data,now)==0 and 60 or 0 end
+assert(Cycle.allowanceLeft(raid,{used=1},100,"christmas")==24)
+assert(Cycle.allowanceLeft(raid,{used=9},100)==6)
+assert(Cycle.allowanceWait(raid,{used=25},100,"christmas")==60)
+order=Session.raidOrder(rotation,localizedBase,"Auto",true,24,true)
+assert(#order==1 and order[1]==christmas)
+order=Session.raidOrder(rotation,localizedBase,"Auto",true,0,true)
+assert(#order==0)
+local opened=0
+local function claim() opened+=1;return true end
+local function unexpected() error("Locked chest must not try to change teams") end
+assert(Lineup.withTeam({"chest"},true,unexpected,unexpected,claim,true))
+local team={"raid"}
+assert(Lineup.withTeam({"chest"},true,function()return team end,function(t)team=t;return true end,claim,false))
+assert(opened==2 and team[1]=="raid")
+print("Separate win limits and locked/unlocked chest team handling passed")

@@ -43,7 +43,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = isTouch and not inputService.MouseEnabled
-local state = { version="0.9.4", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.5", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -151,7 +151,6 @@ if saved then
     else
         note("Reward tracking corrected; old unverified totals cleared")
     end
-    state.holidayPlayed, state.runningHoliday = saved.holidayPlayed, saved.runningHoliday
     state.raidName, state.tier, state.tierCeiling, state.winStreak = saved.raidName, saved.tier, saved.tierCeiling, saved.winStreak
     state.continueAt = saved.continueAt
     state.nextRaidAt, state.cooldownRunId = saved.nextRaidAt, saved.cooldownRunId
@@ -168,7 +167,6 @@ checkpoint = function(active)
         performance=performance and performance:checkpoint() or nil,
         completed=session.completed, rewards=session.rewards, seen=session.seen,
         farmRewards=session.farmRewards, farmSeconds=session.farmSeconds,
-        holidayPlayed=state.holidayPlayed, runningHoliday=state.runningHoliday,
         raidName=state.raidName, tier=state.tier, tierCeiling=state.tierCeiling, winStreak=state.winStreak,
         continueAt=state.continueAt,
         nextRaidAt=state.nextRaidAt, cooldownRunId=state.cooldownRunId, pendingRaidStart=state.pendingRaidStart,
@@ -190,8 +188,22 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall
 ]],sessionFile,state.token,Http:JSONEncode(config),state.token)
 queue(resumeCode)
 local function read(key) return Data[key] and F.peek(Data[key]) end
+local function eventAllowance()
+    return (read("RaidBaseAllowances") or {}).christmas
+end
 local function raidCapRemaining(now)
-    return Cycle.allowanceWait(Raid, read("RaidAllowance"), now)
+    local waitForRegular, refill = Cycle.allowanceWait(Raid, read("RaidAllowance"), now)
+    if not Raid.allowanceWins then return waitForRegular,refill end
+    local target=config.TargetRaid:lower():gsub("[%W_]","")
+    local explicit=target=="christmas" or target=="holidayraid"
+    if not explicit and (not config.PreferHoliday or waitForRegular==0) then return waitForRegular,refill end
+    for _,pair in ipairs(F.peek(Offers.OfferedPairs) or {}) do
+        if pair.baseId=="christmas" then
+            local waitEvent, nextEvent=Cycle.allowanceWait(Raid,eventAllowance(),now,"christmas")
+            if explicit or waitEvent<waitForRegular then return waitEvent,nextEvent end
+        end
+    end
+    return waitForRegular,refill
 end
 local function raidCooldown(snapshot, serverNow)
     local estimate
@@ -454,7 +466,7 @@ local function perform(key, label, callback)
             local attempts = (failure and failure.attempts or 0) + 1
             local delay = attempts >= 3 and 60 or 2 ^ attempts
             state.failures[key] = { attempts = attempts % 3, retryAt = os.clock() + delay }
-            state.nextAction = os.clock() + math.min(delay, 5)
+            if key:sub(1,6)~="chest/" then state.nextAction = os.clock() + math.min(delay, 5) end
             state.status = label .. " · " .. text(ok and reason or success)
             note(string.format("%s; retry in %ds", state.status, delay))
         end
@@ -483,7 +495,8 @@ local function validateTeam(ids)
     return Lineup.validate(ids,read("Champions"),read("EquipSlots"),require(R.Shared.ChampionRules))
 end
 local function switchTeam(ids)
-    if Globals.TeamChangeBlock and F.peek(Globals.TeamChangeBlock) then return false,"Team changes are locked" end
+    local block = Globals.TeamChangeBlock and F.peek(Globals.TeamChangeBlock)
+    if block and block~="" then return false,"Team changes are locked" end
     local valid, reason = validateTeam(ids)
     if not valid then return false,reason end
     Network.SetEquippedChampions:FireServer(valid)
@@ -568,36 +581,28 @@ local function selectRaid()
         if block and block ~= "" then return nil, text(block) end
         return plan
     end
-    local wins, total = holidayPanel()
-    if wins then
-        state.detail = string.format("Holiday wins left %d/%d",wins,total)
-        local choice = config.TargetRaid:lower():gsub("[%W_]","")
-        if wins > 0 and (choice=="christmas" or choice=="holidayraid" or not state.holidayPlayed and config.PreferHoliday) then
-            -- An event card can be separate from the rotating list. Ask the
-            -- normal eligibility checks before adding it to the candidates.
-            local known = false
-            for _, pair in ipairs(pairsOffered) do
-                if pair.baseId == "christmas" then known = true; break end
-            end
-            if not known and table.find(Raid.getBaseIds(),"christmas") then
-                pairsOffered = table.clone(pairsOffered)
-                table.insert(pairsOffered,1,{baseId="christmas"})
-            end
-        end
+    local now=workspace:GetServerTimeNow()
+    local wins,total
+    if Raid.allowanceWins then
+        wins=Cycle.allowanceLeft(Raid,eventAllowance(),now,"christmas")
+        total=Raid.allowanceWins("christmas")
+    else
+        wins,total=holidayPanel()
     end
-    local ordered, holidayCount, present = Session.raidOrder(pairsOffered, Raid.getBase,
-        config.TargetRaid, config.PreferHoliday, state.holidayPlayed, wins)
-    if not present and #pairsOffered > 0 and wins == nil then state.holidayPlayed = false end
+    if wins then state.detail=string.format("Holiday wins left %d/%d",wins,total) end
+    local regularCapped=Cycle.allowanceWait(Raid,read("RaidAllowance"),now)>0
+    local ordered = Session.raidOrder(pairsOffered, Raid.getBase,
+        config.TargetRaid, config.PreferHoliday, wins, regularCapped)
     local maximum = Party.playableTier(access, standing)
     if config.RaidTier == "Auto" and state.tierCeiling then maximum = math.min(maximum, state.tierCeiling) end
     local refusal = wins == 0 and "Holiday win limit reached" or "Waiting for the selected raid or unlock requirements"
-    for index, pair in ipairs(ordered) do
+    for _, pair in ipairs(ordered) do
         local tier = Session.selectTier(pair.baseId, maximum, weakest, Raid.enemyLevel, function(candidate)
             return Party.isTierPlayable(access, standing, candidate)
         end, config.RaidTier)
         if tier then
             local plan, reason = eligibleChallenge(pair.baseId, tier)
-            if plan then return plan, nil, index <= holidayCount end
+            if plan then return plan end
             refusal = reason
         else
             refusal = config.RaidTier == "Auto" and "Team levels are below the selected raid's eligible tiers"
@@ -671,33 +676,39 @@ end
 
 local function collectChest(root)
     local items = read("Items") or {}
-    for _, model in ipairs(workspace:QueryDescendants("Model.Chest, BasePart.Chest")) do
+    local models=workspace:QueryDescendants("Model.Chest, BasePart.Chest")
+    table.sort(models,function(a,b)
+        return (a:GetPivot().Position-root.Position).Magnitude < (b:GetPivot().Position-root.Position).Magnitude
+    end)
+    for _, model in ipairs(models) do
         local id = model:GetAttribute("ChestId")
         local key = model:GetAttribute(Chest.KEY_ATTRIBUTE)
         local eligible = Chest.mayClaim(model:GetAttribute(Chest.ATTRIBUTE), player.UserId)
         local opens = not key or Chest.opensFor(model:GetAttribute(Chest.FREE_ATTRIBUTE), player.UserId, config.UseChestKeys and items[key] or 0)
-        if id and eligible and opens and not state.chests[id] and (model:GetPivot().Position - root.Position).Magnitude < 350 then
+        if id and eligible and opens and not state.chests[id] then
             local function claim()
                 if not model:IsDescendantOf(workspace) then return true end
+                if not Chest.mayClaim(model:GetAttribute(Chest.ATTRIBUTE),player.UserId) then return true end
                 player.Character:PivotTo(CFrame.new(model:GetPivot().Position + Vector3.new(0, 3, 5)))
                 task.wait(0.3)
                 if state.stopped then return false, "Cancelled" end
                 Network.OpenChest:FireServer(id)
                 local deadline = os.clock() + 4
-                repeat task.wait(0.2) until state.stopped or not model:IsDescendantOf(workspace) or os.clock() >= deadline
-                if not model:IsDescendantOf(workspace) then state.chests[id] = true; return true end
+                repeat task.wait(0.15) until state.stopped or not model:IsDescendantOf(workspace) or not Chest.mayClaim(model:GetAttribute(Chest.ATTRIBUTE),player.UserId) or os.clock() >= deadline
+                if not model:IsDescendantOf(workspace) or not Chest.mayClaim(model:GetAttribute(Chest.ATTRIBUTE),player.UserId) then state.chests[id] = true; return true end
                 return false, "Waiting for chest confirmation"
             end
-            perform("chest/" .. id, "Collecting raid chest", function()
+            local started=perform("chest/" .. id, "Collecting raid chest", function()
                 local slot=savedTeams:role("chest")
                 if slot == 0 then return claim() end
                 local team, reason = loadTeam(slot)
                 if not team then return false, reason end
-                local ok, message, review = Lineup.withTeam(team,true,equipped,switchTeam,claim)
+                local block=Globals.TeamChangeBlock and F.peek(Globals.TeamChangeBlock)
+                local ok, message, review = Lineup.withTeam(team,true,equipped,switchTeam,claim,block and block~="")
                 if review then warn("Nightfall: " .. message); state.stop(message) end
                 return ok,message
             end)
-            return true
+            if started then return true end
         end
     end
     return false
@@ -888,7 +899,6 @@ local function completeRun(now)
     local capRemaining = raidCapRemaining(serverNow)
     -- Refresh offers in the world, where the lobby service is available.
     state.continueAt = snapshot.continueReadyAt
-    if state.runningHoliday then state.holidayPlayed = true end
     if config.PreferHoliday or capRemaining > 0 or snapshot.noRetry == true
         or (farmPreference ~= "off" and farmPreference ~= "" and raidCooldown(snapshot, serverNow) > 0) then
         action = "lobby"
@@ -977,7 +987,13 @@ local function step(now)
         state.detail = "Loading inventory before tracking rewards or entering raids"
         return
     end
-    state.raidWinsLeft = Cycle.allowanceLeft(Raid, read("RaidAllowance"), workspace:GetServerTimeNow())
+    if mode=="raid" and Raid.allowanceWins and state.raidBaseId=="christmas" then
+        state.raidWinCap=Raid.allowanceWins("christmas")
+        state.raidWinsLeft=Cycle.allowanceLeft(Raid,eventAllowance(),workspace:GetServerTimeNow(),"christmas")
+    else
+        state.raidWinCap=Raid.ALLOWANCE_WINS
+        state.raidWinsLeft=Cycle.allowanceLeft(Raid,read("RaidAllowance"),workspace:GetServerTimeNow())
+    end
     if state.startPaused then
         state.status="Paused · Teams → Start raids"
         state.detail="Edit and save your lineup before starting"
@@ -994,7 +1010,7 @@ local function step(now)
             -- Keep the pre-departure snapshot across the raid teleport.
             resetRaidState(state.baseline or read("Items"))
             local base,tier=Raid.parseActivityId(F.peek(Globals.ActivityId) or "")
-            if base then state.raidName=Raid.getTitle(base.id,tier); state.tier=tier end
+            if base then state.raidBaseId=base.id; state.raidName=Raid.getTitle(base.id,tier); state.tier=tier end
             note("Raid loaded; inventory baseline ready")
         elseif mode == "overworld" then
             state.baseline = nil
@@ -1159,7 +1175,7 @@ local function step(now)
         end
     end
     if buyKeyIfAvailable() then return end
-    local plan, reason, holiday = selectRaid()
+    local plan, reason = selectRaid()
     if not plan then state.status = reason; return end
     local chosen = plan.gamemodeData
     state.raidName = Raid.getBase(chosen.baseId).displayName .. " · tier " .. chosen.tier
@@ -1179,7 +1195,6 @@ local function step(now)
         return
     end
     if now >= (state.departureAt or 0) then
-        state.runningHoliday = holiday
         state.status = "Entering " .. state.raidName
         state.baseline = table.clone(read("Items"))
         checkpoint(true)
