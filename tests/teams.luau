@@ -16,7 +16,7 @@ local function signal()
 end
 local function instance()
     local changes={}
-    local fields={Activated=signal(),AbsoluteSize={X=320,Y=360}}
+    local fields={Activated=signal(),AbsoluteSize={X=320,Y=360},Visible=true}
     function fields:GetPropertyChangedSignal(key)
         changes[key]=changes[key] or signal()
         return changes[key]
@@ -44,7 +44,9 @@ local function validate(ids)
 end
 local launcher=instance()
 launcher.Name="OpenTeams"
-Panel.new({},store,{
+local starts=0
+local _,show=Panel.new({},store,{
+    paused=true,start=function() starts+=1 end,
     teamsButton=launcher,
     capacity=function()return 2 end,
     equipped=function()return equipped end,
@@ -59,6 +61,9 @@ Panel.new({},store,{
 })
 local function click(id) controls[id].Activated.fire() end
 assert(controls.OpenTeams==launcher and launcher.Visible)
+show()
+click("Close")
+assert(starts==0 and launcher.Visible)
 click("OpenTeams")
 assert(editing and controls.Teams.Visible and not launcher.Visible)
 click("Copy")
@@ -83,6 +88,13 @@ click("Equip")
 assert(Lineup.same(equipped,{"e","c"}))
 click("Close")
 assert(not editing and not controls.Teams.Visible and launcher.Visible)
+assert(starts==0)
+click("OpenTeams")
+click("StartRaids")
+assert(starts==1 and not editing and not controls.StartRaids.Visible)
+click("OpenTeams")
+click("Close")
+assert(starts==1)
 local restored=Store.new("player1",files,0,0)
 assert(restored:role("raid")==1 and restored:role("chest")==5)
 assert(restored:get(1).name=="Raid group" and Lineup.same(restored:get(1).ids,{"a","b"}))

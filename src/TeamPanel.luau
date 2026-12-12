@@ -41,7 +41,8 @@ function Panel.new(parent,store,api)
         button.TextColor3=on and base or ink
     end
     local open=api.teamsButton
-    local panel=widget("Frame",gui,"Teams","",0,0,326,420)
+    local height=api.paused and 460 or 420
+    local panel=widget("Frame",gui,"Teams","",0,0,326,height)
     panel.Visible=false
     panel.BackgroundColor3=base
     panel.AnchorPoint=Vector2.new(1,0.5)
@@ -50,7 +51,7 @@ function Panel.new(parent,store,api)
     scale.Parent=panel
     local function fit()
         local size=gui.AbsoluteSize
-        if size.X>0 and size.Y>0 then scale.Scale=math.min(1,(size.X-24)/326,(size.Y-16)/420) end
+        if size.X>0 and size.Y>0 then scale.Scale=math.min(1,(size.X-24)/326,(size.Y-16)/height) end
     end
     gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
     local function button(name,text,x,y,w)
@@ -203,22 +204,38 @@ function Panel.new(parent,store,api)
         busy=false
         if gui.Parent then refresh(ok and (success and "Team equipped" or reason) or "Unable to equip team") end
     end)
-    open.Activated:Connect(function()
+    local function show()
         selectSlot(slot)
         panel.Visible=true
         open.Visible=false
         api.editing(true)
-    end)
-    close.Activated:Connect(function()
-        if not mayLeave("close") then return end
+    end
+    open.Activated:Connect(show)
+    local function hide()
         panel.Visible=false
         open.Visible=true
         api.editing(false)
+    end
+    close.Activated:Connect(function()
+        if mayLeave("close") then hide() end
     end)
+    if api.paused then
+        local start=button("StartRaids","Start raids",12,416,302)
+        highlight(start,true)
+        start.Activated:Connect(function()
+            if busy or not start.Visible or not mayLeave("start") then return end
+            start.Visible=false
+            hide()
+            height=420
+            panel.Size=UDim2.fromOffset(326,height)
+            fit()
+            api.start()
+        end)
+    end
     gui.Parent=parent
     fit()
     open.Visible=true
-    return gui
+    return gui,show
 end
 
 return Panel

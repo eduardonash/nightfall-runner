@@ -99,7 +99,8 @@ function Panel.new(parent,store,api)
         button.TextColor3=on and base or ink
     end
     local open=api.teamsButton
-    local panel=widget("Frame",gui,"Teams","",0,0,326,420)
+    local height=api.paused and 460 or 420
+    local panel=widget("Frame",gui,"Teams","",0,0,326,height)
     panel.Visible=false
     panel.BackgroundColor3=base
     panel.AnchorPoint=Vector2.new(1,0.5)
@@ -108,7 +109,7 @@ function Panel.new(parent,store,api)
     scale.Parent=panel
     local function fit()
         local size=gui.AbsoluteSize
-        if size.X>0 and size.Y>0 then scale.Scale=math.min(1,(size.X-24)/326,(size.Y-16)/420) end
+        if size.X>0 and size.Y>0 then scale.Scale=math.min(1,(size.X-24)/326,(size.Y-16)/height) end
     end
     gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
     local function button(name,text,x,y,w)
@@ -261,22 +262,38 @@ function Panel.new(parent,store,api)
         busy=false
         if gui.Parent then refresh(ok and (success and "Team equipped" or reason) or "Unable to equip team") end
     end)
-    open.Activated:Connect(function()
+    local function show()
         selectSlot(slot)
         panel.Visible=true
         open.Visible=false
         api.editing(true)
-    end)
-    close.Activated:Connect(function()
-        if not mayLeave("close") then return end
+    end
+    open.Activated:Connect(show)
+    local function hide()
         panel.Visible=false
         open.Visible=true
         api.editing(false)
+    end
+    close.Activated:Connect(function()
+        if mayLeave("close") then hide() end
     end)
+    if api.paused then
+        local start=button("StartRaids","Start raids",12,416,302)
+        highlight(start,true)
+        start.Activated:Connect(function()
+            if busy or not start.Visible or not mayLeave("start") then return end
+            start.Visible=false
+            hide()
+            height=420
+            panel.Size=UDim2.fromOffset(326,height)
+            fit()
+            api.start()
+        end)
+    end
     gui.Parent=parent
     fit()
     open.Visible=true
-    return gui
+    return gui,show
 end
 
 return Panel
@@ -1512,6 +1529,7 @@ end
 local supplied = environment.Config or {}
 assert(type(supplied) == "table", "Config must be a table")
 local defaults = {
+    StartPaused = false,
     RaidTeamSlot = 0, ChestTeamSlot = 0,
     Enabled = true, PreferHoliday = true, TargetRaid = "Auto", RaidTier = "Auto", FarmWhileCapped = "Off",
     AutoRetry = true, OneRaidPrivateServerTest = false, OneRaidFarmTest = false,
@@ -1546,7 +1564,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = isTouch and not inputService.MouseEnabled
-local state = { version="0.9.2", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.3", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -1644,6 +1662,7 @@ if resumeToken and isfile(sessionFile) then
 end
 local session = Session.new(os.clock() - (saved and saved.elapsed or 0) - (saved and math.max(0,os.time()-saved.savedAt) or 0))
 state.token = saved and saved.token or Http:GenerateGUID(false)
+state.startPaused = config.StartPaused and not (saved and saved.started)
 if saved then
     session.completed, session.seen = saved.completed or 0, saved.seen or {}
     session.farmRewards, session.farmSeconds = saved.farmRewards or {}, saved.farmSeconds or 0
@@ -1664,6 +1683,7 @@ end
 state.session = session
 checkpoint = function(active)
     local payload = {
+        started=not state.startPaused,
         active=active, token=state.token, savedAt=os.time(), elapsed=os.clock()-session.startedAt,
         accountingVersion=2, baseline=state.baseline, visuals=state.visuals,
         performance=performance and performance:checkpoint() or nil,
@@ -1997,7 +2017,12 @@ local function switchTeam(ids)
 end
 
 if overlay and overlay.teamsButton then
-    local ok,gui=pcall(embedded.TeamPanel().new,player:WaitForChild("PlayerGui"),savedTeams,{
+    local ok,gui,show=pcall(embedded.TeamPanel().new,player:WaitForChild("PlayerGui"),savedTeams,{
+        paused=state.startPaused,
+        start=function()
+            state.startPaused=false
+            checkpoint(true)
+        end,
         teamsButton=overlay.teamsButton,
         equipped=equipped, validate=validateTeam, same=Lineup.same,
         capacity=function() return read("EquipSlots") or 0 end,
@@ -2019,7 +2044,10 @@ if overlay and overlay.teamsButton then
             return switchTeam(ids)
         end,
     })
-    if ok then state.teamGui=gui else warn("Nightfall Teams: "..tostring(gui)) end
+    if ok then
+        state.teamGui=gui
+        if state.startPaused then state.showTeamEditor=show end
+    else warn("Nightfall Teams: "..tostring(gui)) end
 end
 
 local function currentRoster()
@@ -2471,6 +2499,16 @@ local function step(now)
         return
     end
     state.raidWinsLeft = Cycle.allowanceLeft(Raid, read("RaidAllowance"), workspace:GetServerTimeNow())
+    if state.startPaused then
+        state.status="Paused · Teams → Start raids"
+        state.detail="Edit and save your lineup before starting"
+        if state.showTeamEditor then
+            local show=state.showTeamEditor
+            state.showTeamEditor=nil
+            if not state.editingTeams then show() end
+        end
+        return
+    end
     if mode ~= state.mode then
         state.mode = mode
         if mode == "raid" then

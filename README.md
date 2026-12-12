@@ -1,5 +1,9 @@
 # Nightfall Runner
 
+## 0.9.3 · December 12, 2026
+
+Set `StartPaused = true` to open Teams when player data loads. Save your lineup and assign it to Raid, then tap **Start raids**. Closing Teams leaves the runner paused. Reopen Teams to start. The pause applies once per manual launch and does not repeat after raid teleports.
+
 ## 0.9.2 · December 12, 2026
 
 Use `BlackScreenOverlay` for both the black statistics screen and desktop GPU saving. The existing view button still switches modes. Eligible raid chests are always collected. Keep `UseChestKeys = false` for free chests only. Touch protection is automatic. Older loaders with a 30 FPS cap keep that explicit limit until you change it to zero.
@@ -36,6 +40,7 @@ getgenv().Config = {
     RaidTeamSlot = 0,
     ChestTeamSlot = 0,
     Enabled = true,                -- Master switch.
+    StartPaused = false,           -- True waits for Start raids in Teams.
     PreferHoliday = true,          -- One Holiday run per offer. Return to the world after each raid.
     TargetRaid = "Auto",            -- Auto, marines, curse_city, or the displayed raid name.
     RaidTier = "Auto",              -- Auto or an exact unlocked tier, e.g. 6 or "6". 0 = introductory.

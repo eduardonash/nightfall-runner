@@ -1,5 +1,6 @@
 getgenv().Config = {
     Enabled = true,                -- Set false to stop the runner.
+    StartPaused = false,           -- True opens Teams and waits for Start raids.
     RaidTeamSlot = 0,              -- Initial Runner slot 1–5. Teams panel saves future choices.
     ChestTeamSlot = 0,             -- Initial temporary slot. 0 keeps the current team.
     PreferHoliday = true,          -- One Holiday run per offer. Return to the world after each raid.
