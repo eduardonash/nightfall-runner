@@ -346,11 +346,16 @@ function Session.holidayWins(label)
     end
 end
 
-function Session.raidOrder(offers, getBase, target, preferHoliday, eventWins, regularCapped)
+function Session.raidOrder(offers, getBase, target, preferHoliday, eventWins, regularCapped, preferences)
     local function normalize(value)
         return (value:lower():gsub("[%W_]", ""))
     end
     local desired = normalize(target)
+    local ranked = desired=="auto" and preferences and #preferences>0
+    local buckets={}
+    if ranked then
+        for i=1,#preferences do buckets[i]={} end
+    end
     local priority, regular = {}, {}
     local present = false
     for _, pair in ipairs(offers) do
@@ -358,12 +363,26 @@ function Session.raidOrder(offers, getBase, target, preferHoliday, eventWins, re
         local name = normalize(getBase(pair.baseId).displayName)
         local holiday = id == "christmas" or id:find("holiday", 1, true) or name:find("holiday", 1, true)
         if holiday and eventWins == 0 or not holiday and regularCapped then continue end
-        if holiday and (preferHoliday or desired == id or desired == name) then
+        if ranked then
+            local bucket=regular
+            for index,label in ipairs(preferences) do
+                local key=normalize(label)
+                if key==id or key==name or holiday and (key=="holiday" or key=="holidayraid" or key=="christmas") then
+                    bucket=buckets[index]
+                    break
+                end
+            end
+            table.insert(bucket,pair)
+            if holiday then present=true end
+        elseif holiday and (preferHoliday or desired == id or desired == name or desired=="holiday" or desired=="holidayraid" or desired=="christmas") then
             present = true
             table.insert(priority, pair)
         elseif desired == "auto" or desired == id or desired == name then
             table.insert(regular, pair)
         end
+    end
+    for _,bucket in ipairs(buckets) do
+        for _,pair in ipairs(bucket) do table.insert(priority,pair) end
     end
     local count = #priority
     for _, pair in ipairs(regular) do table.insert(priority, pair) end
@@ -1565,7 +1584,7 @@ assert(type(supplied) == "table", "Config must be a table")
 local defaults = {
     StartPaused = false,
     RaidTeamSlot = 0, ChestTeamSlot = 0,
-    Enabled = true, PreferHoliday = true, TargetRaid = "Auto", RaidTier = "Auto", FarmWhileCapped = "Off",
+    Enabled = true, PreferHoliday = supplied.RaidPriority == nil, RaidPriority = {}, TargetRaid = "Auto", RaidTier = "Auto", FarmWhileCapped = "Off",
     AutoRetry = true, OneRaidPrivateServerTest = false, OneRaidFarmTest = false,
     BoostFPS = true, FPSCap = 0,
     AutoAbilities = true,
@@ -1578,7 +1597,14 @@ local config = {}
 for key, fallback in pairs(defaults) do
     local value = supplied[key]
     if value == nil then value = fallback end
-    if key == "RaidTier" then
+    if key == "RaidPriority" then
+        assert(type(value)=="table","Config.RaidPriority must be a list")
+        for index,name in pairs(value) do
+            assert(type(index)=="number" and index%1==0 and index>=1 and index<=#value
+                and type(name)=="string" and name:find("%w"),"RaidPriority expects a list of raid names")
+        end
+        for index=1,#value do assert(value[index],"RaidPriority must have no gaps") end
+    elseif key == "RaidTier" then
         if type(value)=="string" then
             local trimmed=value:match("^%s*(.-)%s*$")
             value=trimmed:lower()=="auto" and "Auto" or tonumber(trimmed)
@@ -1593,12 +1619,13 @@ for key, fallback in pairs(defaults) do
     end
     config[key] = value
 end
+local rankedAuto = config.TargetRaid:lower():gsub("[%W_]","")=="auto" and #config.RaidPriority>0
 local oneRaidTest = config.OneRaidPrivateServerTest or config.OneRaidFarmTest
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = isTouch and not inputService.MouseEnabled
-local state = { version="0.9.6", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.7", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -1750,8 +1777,8 @@ local function raidCapRemaining(now)
     local waitForRegular, refill = Cycle.allowanceWait(Raid, read("RaidAllowance"), now)
     if not Raid.allowanceWins then return waitForRegular,refill end
     local target=config.TargetRaid:lower():gsub("[%W_]","")
-    local explicit=target=="christmas" or target=="holidayraid"
-    if not explicit and (not config.PreferHoliday or waitForRegular==0) then return waitForRegular,refill end
+    local explicit=target=="christmas" or target=="holidayraid" or target=="holiday"
+    if not explicit and ((target~="auto" and not config.PreferHoliday) or waitForRegular==0) then return waitForRegular,refill end
     for _,pair in ipairs(F.peek(Offers.OfferedPairs) or {}) do
         if pair.baseId=="christmas" then
             local waitEvent, nextEvent=Cycle.allowanceWait(Raid,eventAllowance(),now,"christmas")
@@ -2147,7 +2174,7 @@ local function selectRaid()
     if wins then state.detail=string.format("Holiday wins left %d/%d",wins,total) end
     local regularCapped=Cycle.allowanceWait(Raid,read("RaidAllowance"),now)>0
     local ordered = Session.raidOrder(pairsOffered, Raid.getBase,
-        config.TargetRaid, config.PreferHoliday, wins, regularCapped)
+        config.TargetRaid, config.PreferHoliday, wins, regularCapped, config.RaidPriority)
     local maximum = Party.playableTier(access, standing)
     if config.RaidTier == "Auto" and state.tierCeiling then maximum = math.min(maximum, state.tierCeiling) end
     local refusal = wins == 0 and "Holiday win limit reached" or "Waiting for the selected raid or unlock requirements"
@@ -2485,7 +2512,7 @@ local function completeRun(now)
     local capRemaining = raidCapRemaining(serverNow)
     -- Refresh offers in the world, where the lobby service is available.
     state.continueAt = snapshot.continueReadyAt
-    if config.PreferHoliday or capRemaining > 0 or snapshot.noRetry == true
+    if rankedAuto or config.PreferHoliday or capRemaining > 0 or snapshot.noRetry == true
         or (farmPreference ~= "off" and farmPreference ~= "" and raidCooldown(snapshot, serverNow) > 0) then
         action = "lobby"
     end

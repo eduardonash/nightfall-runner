@@ -16,11 +16,16 @@ function Session.holidayWins(label)
     end
 end
 
-function Session.raidOrder(offers, getBase, target, preferHoliday, eventWins, regularCapped)
+function Session.raidOrder(offers, getBase, target, preferHoliday, eventWins, regularCapped, preferences)
     local function normalize(value)
         return (value:lower():gsub("[%W_]", ""))
     end
     local desired = normalize(target)
+    local ranked = desired=="auto" and preferences and #preferences>0
+    local buckets={}
+    if ranked then
+        for i=1,#preferences do buckets[i]={} end
+    end
     local priority, regular = {}, {}
     local present = false
     for _, pair in ipairs(offers) do
@@ -28,12 +33,26 @@ function Session.raidOrder(offers, getBase, target, preferHoliday, eventWins, re
         local name = normalize(getBase(pair.baseId).displayName)
         local holiday = id == "christmas" or id:find("holiday", 1, true) or name:find("holiday", 1, true)
         if holiday and eventWins == 0 or not holiday and regularCapped then continue end
-        if holiday and (preferHoliday or desired == id or desired == name) then
+        if ranked then
+            local bucket=regular
+            for index,label in ipairs(preferences) do
+                local key=normalize(label)
+                if key==id or key==name or holiday and (key=="holiday" or key=="holidayraid" or key=="christmas") then
+                    bucket=buckets[index]
+                    break
+                end
+            end
+            table.insert(bucket,pair)
+            if holiday then present=true end
+        elseif holiday and (preferHoliday or desired == id or desired == name or desired=="holiday" or desired=="holidayraid" or desired=="christmas") then
             present = true
             table.insert(priority, pair)
         elseif desired == "auto" or desired == id or desired == name then
             table.insert(regular, pair)
         end
+    end
+    for _,bucket in ipairs(buckets) do
+        for _,pair in ipairs(bucket) do table.insert(priority,pair) end
     end
     local count = #priority
     for _, pair in ipairs(regular) do table.insert(priority, pair) end

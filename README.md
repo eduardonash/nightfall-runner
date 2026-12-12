@@ -1,5 +1,9 @@
 # Nightfall Runner
 
+## 0.9.7 · December 12, 2026
+
+Auto now checks raids in the order set by `RaidPriority` before trying other eligible offers.
+
 ## 0.9.6 · December 12, 2026
 
 The runner equips the chest team once, opens free chests first, then opens eligible key chests before restoring the previous team. It checks inventory immediately after each claim. If no chest is ready after a free claim, it checks every 0.1 seconds for up to 0.6 seconds for a newly awarded key or another chest. With `UseChestKeys = false`, the runner skips that wait and never spends keys. During a team lock it collects with the equipped team.
@@ -57,10 +61,10 @@ getgenv().Config = {
     ChestTeamSlot = 0,
     Enabled = true,                -- Master switch.
     StartPaused = false,           -- True waits for Start raids in Teams.
-    PreferHoliday = true,          -- Repeat eligible Holiday raids while event wins remain.
-    TargetRaid = "Auto",            -- Auto, marines, curse_city, or the displayed raid name.
+    TargetRaid = "Auto",           -- Auto or one specific raid name or ID.
+    RaidPriority = {"Holiday", "Curse City", "Marines"}, -- Auto only, first choice first.
     RaidTier = "Auto",              -- Auto or an exact unlocked tier, e.g. 6 or "6". 0 = introductory.
-    AutoRetry = true,              -- Native retries when PreferHoliday is false.
+    AutoRetry = true,              -- Native retries for fixed targets or unranked Auto.
     FarmWhileCapped = "Off",       -- Off, Current, or an unlocked world name such as Curse City.
     BoostFPS = true,               -- Reduce visual detail and effects in small batches.
     FPSCap = 0,                   -- 0 leaves the current frame limit unchanged.
@@ -77,9 +81,9 @@ getgenv().Config.RaidTier = tonumber(getgenv().Config.RaidTier) or getgenv().Con
 loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/main/NightfallRaid.luau"))()
 ```
 
-With `PreferHoliday = true`, the runner returns to the world after each run to recheck offers, tier eligibility and the separate Holiday win limit. It prioritizes Christmas while eligible, even if the regular allowance is exhausted. When the event is unavailable, capped or ineligible, it falls back to TargetRaid if that raid is playable. An explicit Christmas target waits for the event. Set `PreferHoliday = false` to use the normal target and retry settings.
+Ranked Auto returns to the lobby after each run to refresh offers, even with `AutoRetry = true`. It skips unavailable, locked, capped or ineligible raids and tries unlisted raids last in offer order. Holiday has its own win limit. Older configs without `RaidPriority` retain their `PreferHoliday` behavior.
 
-`TargetRaid` selects the raid: `"Auto"`, `"marines"` / `"Marines"`, or `"curse_city"` / `"Curse City"`. The selected raid must be offered and satisfy the game's unlock and team restrictions. An unavailable selection displays its reason and waits.
+Move "Curse City" to the front of `RaidPriority` to run it before Holiday. Names and IDs such as `curse_city` work. Use `{}` for plain Auto. Set `TargetRaid = "Marines"` to ignore the list and wait for Marines.
 
 `RaidTier = "Auto"` chooses the highest unlocked tier whose enemy level is at most the weakest equipped champion's level. Defeat lowers the automatic tier ceiling; three wins remove that ceiling. A number or numeric string, such as `RaidTier = 6` or `RaidTier = "6"`, requests that exact tier and keeps it after defeats. A fixed tier bypasses the automatic team-level estimate while retaining the game's tier unlock checks. Locked tiers display a reason rather than silently selecting another tier. Auto raid selection skips class restrictions the current team cannot satisfy.
 
