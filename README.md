@@ -1,5 +1,9 @@
 # Nightfall Runner
 
+## 0.9.6 · December 12, 2026
+
+The runner equips the chest team once, opens free chests first, then opens eligible key chests before restoring the previous team. It checks inventory immediately after each claim. If no chest is ready after a free claim, it checks every 0.1 seconds for up to 0.6 seconds for a newly awarded key or another chest. With `UseChestKeys = false`, the runner skips that wait and never spends keys. During a team lock it collects with the equipped team.
+
 ## 0.9.5 · December 12, 2026
 
 Live check on December 12 in Holiday Tier 14, arena 6 of 9. Version 0.9.4 repeatedly reported a team lock at a scattered chest. After reloading 0.9.5, the same chest disappeared, its ID was marked claimed, and combat resumed. The enemy count dropped from five to two. Individual chest rewards were not measured.

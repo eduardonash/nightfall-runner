@@ -43,7 +43,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = isTouch and not inputService.MouseEnabled
-local state = { version="0.9.5", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.6", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -674,44 +674,75 @@ local function buyKeyIfAvailable()
     return false
 end
 
+local ChestBatch=embedded.ChestBatch()
 local function collectChest(root)
-    local items = read("Items") or {}
-    local models=workspace:QueryDescendants("Model.Chest, BasePart.Chest")
-    table.sort(models,function(a,b)
-        return (a:GetPivot().Position-root.Position).Magnitude < (b:GetPivot().Position-root.Position).Magnitude
-    end)
-    for _, model in ipairs(models) do
-        local id = model:GetAttribute("ChestId")
-        local key = model:GetAttribute(Chest.KEY_ATTRIBUTE)
-        local eligible = Chest.mayClaim(model:GetAttribute(Chest.ATTRIBUTE), player.UserId)
-        local opens = not key or Chest.opensFor(model:GetAttribute(Chest.FREE_ATTRIBUTE), player.UserId, config.UseChestKeys and items[key] or 0)
-        if id and eligible and opens and not state.chests[id] then
-            local function claim()
-                if not model:IsDescendantOf(workspace) then return true end
-                if not Chest.mayClaim(model:GetAttribute(Chest.ATTRIBUTE),player.UserId) then return true end
-                player.Character:PivotTo(CFrame.new(model:GetPivot().Position + Vector3.new(0, 3, 5)))
-                task.wait(0.3)
-                if state.stopped then return false, "Cancelled" end
-                Network.OpenChest:FireServer(id)
-                local deadline = os.clock() + 4
-                repeat task.wait(0.15) until state.stopped or not model:IsDescendantOf(workspace) or not Chest.mayClaim(model:GetAttribute(Chest.ATTRIBUTE),player.UserId) or os.clock() >= deadline
-                if not model:IsDescendantOf(workspace) or not Chest.mayClaim(model:GetAttribute(Chest.ATTRIBUTE),player.UserId) then state.chests[id] = true; return true end
-                return false, "Waiting for chest confirmation"
-            end
-            local started=perform("chest/" .. id, "Collecting raid chest", function()
-                local slot=savedTeams:role("chest")
-                if slot == 0 then return claim() end
-                local team, reason = loadTeam(slot)
-                if not team then return false, reason end
-                local block=Globals.TeamChangeBlock and F.peek(Globals.TeamChangeBlock)
-                local ok, message, review = Lineup.withTeam(team,true,equipped,switchTeam,claim,block and block~="")
-                if review then warn("Nightfall: " .. message); state.stop(message) end
-                return ok,message
-            end)
-            if started then return true end
-        end
+    local claimed=state.chests
+    local function cancelled()
+        return state.stopped or state.chests~=claimed or not root.Parent or F.peek(Transition.Active)
     end
-    return false
+    local function eligible(model,id)
+        if not model:IsDescendantOf(workspace) or model:GetAttribute("ChestId")~=id then return false end
+        if not Chest.mayClaim(model:GetAttribute(Chest.ATTRIBUTE),player.UserId) then return false end
+        local key=model:GetAttribute(Chest.KEY_ATTRIBUTE)
+        local freeList=model:GetAttribute(Chest.FREE_ATTRIBUTE)
+        if not key or Chest.opensFor(freeList,player.UserId,0) then return true,true end
+        local amount=(read("Items") or {})[key] or 0
+        return config.UseChestKeys and Chest.opensFor(freeList,player.UserId,amount),false
+    end
+    local function findNext(tried)
+        local best
+        for _,model in ipairs(workspace:QueryDescendants("Model.Chest, BasePart.Chest")) do
+            local id=model:GetAttribute("ChestId")
+            if not id or claimed[id] or tried[id] then continue end
+            local failure=state.failures["chest/"..id]
+            if failure and os.clock()<failure.retryAt then continue end
+            local opens,free=eligible(model,id)
+            if not opens then continue end
+            local distance=(model:GetPivot().Position-root.Position).Magnitude
+            if not best or free and not best.free or free==best.free and distance<best.distance then
+                best={model=model,id=id,free=free,distance=distance}
+            end
+        end
+        return best
+    end
+    local first=findNext({})
+    if not first then return false end
+    local function claim(entry)
+        local model,id=entry.model,entry.id
+        if not eligible(model,id) then return false end
+        player.Character:PivotTo(CFrame.new(model:GetPivot().Position + Vector3.new(0,3,5)))
+        task.wait(0.3)
+        if cancelled() or not eligible(model,id) then return false end
+        Network.OpenChest:FireServer(id)
+        local deadline=os.clock()+4
+        repeat
+            task.wait(0.15)
+            if cancelled() then return false end
+            if not model:IsDescendantOf(workspace) or not Chest.mayClaim(model:GetAttribute(Chest.ATTRIBUTE),player.UserId) then
+                claimed[id]=true
+                state.failures["chest/"..id]=nil
+                return true
+            end
+        until os.clock()>=deadline
+        local key="chest/"..id
+        local attempts=((state.failures[key] or {}).attempts or 0)+1
+        state.failures[key]={attempts=attempts%3,retryAt=os.clock()+(attempts>=3 and 60 or 2^attempts)}
+        note("Chest unconfirmed · retrying separately")
+        return false
+    end
+    local function collectAll()
+        return ChestBatch.run(first,findNext,claim,config.UseChestKeys,os.clock,task.wait,cancelled)
+    end
+    return perform("chest/batch","Collecting raid chests",function()
+        local slot=savedTeams:role("chest")
+        if slot==0 then return collectAll() end
+        local team,reason=loadTeam(slot)
+        if not team then return false,reason end
+        local block=Globals.TeamChangeBlock and F.peek(Globals.TeamChangeBlock)
+        local ok,message,review=Lineup.withTeam(team,true,equipped,switchTeam,collectAll,block and block~="")
+        if review then warn("Nightfall: "..message); state.stop(message) end
+        return ok,message
+    end)
 end
 
 local lastFarmPack, lastFarmRoot
