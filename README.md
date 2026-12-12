@@ -2,6 +2,8 @@
 
 ## 0.9.5 · December 12, 2026
 
+Live check on December 12 in Holiday Tier 14, arena 6 of 9. Version 0.9.4 repeatedly reported a team lock at a scattered chest. After reloading 0.9.5, the same chest disappeared, its ID was marked claimed, and combat resumed. The enemy count dropped from five to two. Individual chest rewards were not measured.
+
 Raid chests are checked nearest first across the raid. When the game locks team changes, the runner opens eligible chests with the equipped team. When unlocked, it still uses the saved chest team and restores the previous lineup. A failed chest waits independently while combat and other chest checks continue. Key preferences still apply.
 
 Holiday priority now lasts until the event is unavailable, ineligible or out of wins. The raid overlay uses the active raid’s allowance.
