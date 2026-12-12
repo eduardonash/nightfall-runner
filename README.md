@@ -1,5 +1,11 @@
 # Nightfall Runner
 
+## 0.8.9 · December 12, 2026
+
+RaidTeamSlot and ChestTeamSlot use the Hub's five local team files for the same account and device. Zero disables each switch. Save teams before starting the runner. A chest claim attempts to restore the previous lineup even if the claim fails. A failed restore stops the runner. Changes to saved slots take effect on reload.
+
+The overlay passed 86,400 simulated updates with no additional UI instances after warmup. This measures the isolated overlay, not live Roblox process memory.
+
 ## 0.8.8 · December 12, 2026
 
 Raid targeting checks each eligible group member and prioritizes Evil Santa, other bosses, then enemies marked as ranged. Live enemy classifications and separate Holiday event entry remain unverified.
@@ -12,6 +18,8 @@ Copy [loader.luau](loader.luau), edit the configuration above the loadstring, th
 
 ```lua
 getgenv().Config = {
+    RaidTeamSlot = 0,
+    ChestTeamSlot = 0,
     Enabled = true,                -- Master switch.
     PreferHoliday = true,          -- One Holiday run per offer. Return to the world after each raid.
     TargetRaid = "Auto",            -- Auto, marines, curse_city, or the displayed raid name.
@@ -36,7 +44,7 @@ getgenv().Config.RaidTier = tonumber(getgenv().Config.RaidTier) or getgenv().Con
 loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/main/NightfallRaid.luau"))()
 ```
 
-With `PreferHoliday = true`, the runner returns to the world after each run to refresh offers, overriding native retries. It checks the regular offer list only. The separate EventRaid menu has not been tested for automatic entry. It prioritizes eligible offers with ID `christmas` or containing “Holiday” in their ID or name first, using your RaidTier. After one attempt it resumes TargetRaid until a nonempty offer list omits Holiday and it appears again. Explicitly targeting the Holiday ID or display name keeps it selected. Set `PreferHoliday = false` for the original retry behavior.
+With `PreferHoliday = true`, the runner returns to the world after each run to refresh offers, overriding native retries. When the EventRaid panel is loaded, the runner reads the Christmas stage allowance and skips Holiday at zero. A positive count allows the known Christmas base to be checked through the normal party rules. The runner cannot read an unloaded panel. Separate event entry is unverified. It prioritizes eligible offers with ID `christmas` or containing “Holiday” in their ID or name first, using your RaidTier. After one attempt it resumes TargetRaid until a nonempty offer list omits Holiday and it appears again. Explicitly targeting the Holiday ID or display name keeps it selected. Set `PreferHoliday = false` for the original retry behavior.
 
 `TargetRaid` selects the raid: `"Auto"`, `"marines"` / `"Marines"`, or `"curse_city"` / `"Curse City"`. The selected raid must be offered and satisfy the game's unlock and team restrictions. An unavailable selection displays its reason and waits.
 

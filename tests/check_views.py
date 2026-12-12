@@ -118,6 +118,17 @@ gui:update(summary,session,'00:00:02')
 beforeInstances=instances
 gui:update(summary,session,'00:00:02')
 assert(instances==beforeInstances,'Each new reward type must reuse its row after creation')
+local low, high = math.huge, 0
+for tick=1,86400 do
+    session.rewards['item/gold']=tick
+    gui:update(summary,session,tostring(tick))
+    if tick%3600==0 then
+        local kb=gcinfo()
+        low, high=math.min(low,kb),math.max(high,kb)
+    end
+end
+assert(instances==beforeInstances,'Steady-state rewards must not allocate more UI instances')
+print(string.format('86400 simulated updates, hourly Luau heap %.1f to %.1f KiB, final %.1f KiB',low,high,gcinfo()))
 gui:destroy()
 gui:destroy()
 assert(not gui:isVisible() and disconnected==2,'Cleanup must disconnect events once')

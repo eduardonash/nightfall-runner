@@ -8,7 +8,15 @@ function Session.enemyPriority(id, definition, boss)
     return 1
 end
 
-function Session.raidOrder(offers, getBase, target, preferHoliday, alreadyPlayed)
+function Session.holidayWins(label)
+    if type(label) ~= "string" then return nil end
+    local remaining, total = label:match("^%s*(%d+)%s*/%s*(%d+)%s*$")
+    if remaining and tonumber(total)>0 and tonumber(remaining)<=tonumber(total) then
+        return tonumber(remaining), tonumber(total)
+    end
+end
+
+function Session.raidOrder(offers, getBase, target, preferHoliday, alreadyPlayed, eventWins)
     local function normalize(value)
         return (value:lower():gsub("[%W_]", ""))
     end
@@ -19,7 +27,9 @@ function Session.raidOrder(offers, getBase, target, preferHoliday, alreadyPlayed
         local id = normalize(pair.baseId)
         local name = normalize(getBase(pair.baseId).displayName)
         local holiday = id == "christmas" or id:find("holiday", 1, true) or name:find("holiday", 1, true)
-        if preferHoliday and holiday and desired ~= id and desired ~= name then
+        if holiday and eventWins == 0 then
+            present = true
+        elseif preferHoliday and holiday and desired ~= id and desired ~= name then
             present = true
             if not alreadyPlayed then table.insert(priority, pair) end
         elseif desired == "auto" or desired == id or desired == name then
