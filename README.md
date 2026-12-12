@@ -1,5 +1,9 @@
 # Nightfall Runner
 
+## 0.9.8 · December 12, 2026
+
+Holiday Raid pins Candy Canes and their hourly rate in the third visible slot. Regular raids pin Raid Medals. Other earned rewards remain scrollable. Ant Hive and Fire Clan are listed beside RaidPriority and remain automatic fallbacks unless ranked explicitly.
+
 ## 0.9.7 · December 12, 2026
 
 Auto now checks raids in the order set by `RaidPriority` before trying other eligible offers.
@@ -62,7 +66,7 @@ getgenv().Config = {
     Enabled = true,                -- Master switch.
     StartPaused = false,           -- True waits for Start raids in Teams.
     TargetRaid = "Auto",           -- Auto or one specific raid name or ID.
-    RaidPriority = {"Holiday", "Curse City", "Marines"}, -- Raids: Holiday (christmas), Curse City (curse_city), Marines (marines). Auto only, highest priority first.
+    RaidPriority = {"Holiday", "Curse City", "Marines"}, -- Raids: Holiday (christmas), Curse City (curse_city), Marines (marines), Ant Hive (ant_hive), Fire Clan (fire_clan).
     RaidTier = "Auto",              -- Auto or an exact unlocked tier, e.g. 6 or "6". 0 = introductory.
     AutoRetry = true,              -- Native retries for fixed targets or unranked Auto.
     FarmWhileCapped = "Off",       -- Off, Current, or an unlocked world name such as Curse City.

@@ -11,6 +11,21 @@ local function amount(value)
     return string.format("%.0f", value):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
 end
 
+local medals, candy = "item/raid_medal", "item/candy_cane"
+function Overlay.rewardLayout(baseId, farming, rewards)
+    local third = not farming and baseId=="christmas" and candy or medals
+    local order = { ["item/gold"]=1, ["item/gems"]=2, [third]=3 }
+    if not farming then
+        local extra = {}
+        for key in pairs(rewards) do
+            if not order[key] then table.insert(extra,key) end
+        end
+        table.sort(extra)
+        for index,key in ipairs(extra) do order[key]=index+3 end
+    end
+    return order
+end
+
 function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
     local destroyed=false
     local function set(object,property,value)
@@ -92,7 +107,7 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
     list.Padding = UDim.new(0, 6)
     list.Parent = scroll
     local rewardRows = {}
-    local primary = { ["item/gold"]=1, ["item/gems"]=2, ["item/raid_medal"]=3 }
+    local lastHoliday
     local rewardColors = { ["item/gold"]=colors.gold, ["item/gems"]=colors.cyan, ["item/raid_medal"]=colors.purple }
     local function addReward(key, order)
         local color = rewardColors[key] or colors.green
@@ -133,7 +148,7 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
         rateConstraint.Parent = rate
         rewardRows[key] = { value=value, rate=rate, row=row }
     end
-    for key, order in pairs(primary) do addReward(key, order) end
+
 
     local timeRow = frame(body, "SessionTime", 218, 464, 244, 30)
     local clock = frame(timeRow, "ClockIcon", 2, 7, 16, 16)
@@ -276,22 +291,24 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
             end
             set(completed,"Text",completedText)
             set(runtime,"Text","Session " .. elapsed)
-            local keys = {}
-            for key in pairs(session.rewards) do if not primary[key] then table.insert(keys, key) end end
-            table.sort(keys)
-            for index, key in ipairs(keys) do
-                if not rewardRows[key] then addReward(key, index + 3) end
-                set(rewardRows[key].row,"LayoutOrder",index+3)
-            end
             local farming = state.farmingWhileCapped and session.farmRewards
+            local order = Overlay.rewardLayout(state.raidBaseId, farming, session.rewards)
+            for key,index in pairs(order) do
+                if not rewardRows[key] then addReward(key,index) end
+                set(rewardRows[key].row,"LayoutOrder",index)
+            end
+            local holiday = order[candy]==3
+            if lastHoliday ~= holiday then
+                scroll.CanvasPosition = Vector2.zero
+                lastHoliday = holiday
+            end
             set(rewardHeading, "Text", farming and "Mob farming · approximate currency gains/hour" or "Raid rewards · approximate gains/hour")
             local rates = ratesFor(session.rewards, os.clock() - session.startedAt)
             local farmRates = farming and ratesFor(farming, session.farmSeconds)
             for key, widgets in pairs(rewardRows) do
-                local showFarmCurrency = farming and primary[key]
-                set(widgets.row, "Visible", not farming or primary[key] ~= nil)
-                set(widgets.value,"Text",amount((showFarmCurrency and farming or session.rewards)[key] or 0))
-                set(widgets.rate,"Text","~ " .. amount((showFarmCurrency and farmRates or rates)[key] or 0) .. "/h")
+                set(widgets.row, "Visible", order[key] ~= nil)
+                set(widgets.value,"Text",amount((farming or session.rewards)[key] or 0))
+                set(widgets.rate,"Text","~ " .. amount((farmRates or rates)[key] or 0) .. "/h")
             end
             local webhook = state.webhookStatus:lower()
             local problem = webhook:match("failed") or webhook:match("invalid") or webhook:match("unavailable") or webhook:match("unconfirmed") or webhook:match("full") or webhook:match("retry")
