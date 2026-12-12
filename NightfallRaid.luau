@@ -98,10 +98,7 @@ function Panel.new(parent,store,api)
         button.BackgroundColor3=on and accent or tile
         button.TextColor3=on and base or ink
     end
-    local open=widget("TextButton",gui,"OpenTeams","Teams",0,0,82,34)
-    open.AnchorPoint=Vector2.new(1,0.5)
-    open.Position=UDim2.new(1,-16,0.65,0)
-    highlight(open,true)
+    local open=api.teamsButton
     local panel=widget("Frame",gui,"Teams","",0,0,326,420)
     panel.Visible=false
     panel.BackgroundColor3=base
@@ -278,6 +275,7 @@ function Panel.new(parent,store,api)
     end)
     gui.Parent=parent
     fit()
+    open.Visible=true
     return gui
 end
 
@@ -603,7 +601,7 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
     corner.CornerRadius = UDim.new(0, 8)
     corner.Parent = button
     local connection = button.Activated:Connect(toggle)
-    local showPrivateServerLink
+    local showPrivateServerLink, teamsButton
     if invite then
         local function inviteButton(parent, name, text, x, y, width)
             local control = Instance.new("TextButton")
@@ -619,12 +617,18 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
             return control
         end
 
-        local open = inviteButton(gui, "PrivateServer", "Private server link", 0, 102, 240)
-        open.AnchorPoint = Vector2.new(1, 0)
-        open.Position = UDim2.new(1, -20, 0, 102)
+        local function stackButton(name, text, y)
+            local control = inviteButton(gui, name, text, 0, y, 240)
+            control.AnchorPoint = Vector2.new(1, 0)
+            control.Position = UDim2.new(1, -20, 0, y)
+            return control
+        end
+        local open = stackButton("PrivateServer", "Private server link", 102)
+        teamsButton = stackButton("OpenTeams", "Teams", 142)
+        teamsButton.Visible = false
         local panel = frame(gui, "PrivateServerPanel", 0, 0, 0, 0)
         panel.AnchorPoint = Vector2.new(1, 0)
-        panel.Position = UDim2.new(1, -20, 0, 142)
+        panel.Position = UDim2.new(1, -20, 0, 182)
         panel.Size = UDim2.new(1, -40, 0, 174)
         panel.BackgroundTransparency = 0
         panel.BackgroundColor3 = Color3.fromRGB(16, 19, 24)
@@ -675,6 +679,7 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
     gui.Parent = player:WaitForChild("PlayerGui")
 
     return {
+        teamsButton = teamsButton,
         showPrivateServerLink = showPrivateServerLink,
         isVisible = function()
             return not destroyed and gui.Parent~=nil and gui.Enabled and background.Visible
@@ -1503,7 +1508,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = config.MobileSafeMode and isTouch
-local state = { version="0.9.0", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.1", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -1939,8 +1944,9 @@ local function switchTeam(ids)
     return false,"Team switch not confirmed"
 end
 
-do
+if overlay and overlay.teamsButton then
     local ok,gui=pcall(embedded.TeamPanel().new,player:WaitForChild("PlayerGui"),savedTeams,{
+        teamsButton=overlay.teamsButton,
         equipped=equipped, validate=validateTeam, same=Lineup.same,
         capacity=function() return read("EquipSlots") or 0 end,
         editing=function(open) state.editingTeams=open end,

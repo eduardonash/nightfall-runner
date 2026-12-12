@@ -170,7 +170,7 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
     corner.CornerRadius = UDim.new(0, 8)
     corner.Parent = button
     local connection = button.Activated:Connect(toggle)
-    local showPrivateServerLink
+    local showPrivateServerLink, teamsButton
     if invite then
         local function inviteButton(parent, name, text, x, y, width)
             local control = Instance.new("TextButton")
@@ -186,12 +186,18 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
             return control
         end
 
-        local open = inviteButton(gui, "PrivateServer", "Private server link", 0, 102, 240)
-        open.AnchorPoint = Vector2.new(1, 0)
-        open.Position = UDim2.new(1, -20, 0, 102)
+        local function stackButton(name, text, y)
+            local control = inviteButton(gui, name, text, 0, y, 240)
+            control.AnchorPoint = Vector2.new(1, 0)
+            control.Position = UDim2.new(1, -20, 0, y)
+            return control
+        end
+        local open = stackButton("PrivateServer", "Private server link", 102)
+        teamsButton = stackButton("OpenTeams", "Teams", 142)
+        teamsButton.Visible = false
         local panel = frame(gui, "PrivateServerPanel", 0, 0, 0, 0)
         panel.AnchorPoint = Vector2.new(1, 0)
-        panel.Position = UDim2.new(1, -20, 0, 142)
+        panel.Position = UDim2.new(1, -20, 0, 182)
         panel.Size = UDim2.new(1, -40, 0, 174)
         panel.BackgroundTransparency = 0
         panel.BackgroundColor3 = Color3.fromRGB(16, 19, 24)
@@ -242,6 +248,7 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
     gui.Parent = player:WaitForChild("PlayerGui")
 
     return {
+        teamsButton = teamsButton,
         showPrivateServerLink = showPrivateServerLink,
         isVisible = function()
             return not destroyed and gui.Parent~=nil and gui.Enabled and background.Visible

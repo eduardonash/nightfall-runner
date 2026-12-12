@@ -1,8 +1,8 @@
 # Nightfall Runner
 
-## 0.9.0 · December 12, 2026
+## 0.9.1 · December 12, 2026
 
-Open **Teams** on the right edge of the screen. The small panel works with the game visible or hidden. Opening it pauses new overworld departures while you edit. An active raid continues.
+Open **Teams** directly below **Private server link** in the upper-right control stack. The small panel works with the game visible or hidden. Opening it pauses new overworld departures while you edit. An active raid continues.
 
 1. Choose one of five slots and enter a name. A dot marks a saved slot.
 2. Search and tap champions to add or remove them, or choose **Use equipped** to copy your current lineup. Selected numbers show the lineup order. The last five characters of each ID help distinguish duplicates.

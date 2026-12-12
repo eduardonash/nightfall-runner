@@ -42,7 +42,10 @@ local catalog={a=true,b=true,c=true,d=true,e=true}
 local function validate(ids)
     return Lineup.validate(ids,catalog,2,{teamBlock=function()return false end})
 end
+local launcher=instance()
+launcher.Name="OpenTeams"
 Panel.new({},store,{
+    teamsButton=launcher,
     capacity=function()return 2 end,
     equipped=function()return equipped end,
     equip=function(ids)equipped=ids;return true end,
@@ -55,8 +58,9 @@ Panel.new({},store,{
     end,
 })
 local function click(id) controls[id].Activated.fire() end
+assert(controls.OpenTeams==launcher and launcher.Visible)
 click("OpenTeams")
-assert(editing and controls.Teams.Visible)
+assert(editing and controls.Teams.Visible and not launcher.Visible)
 click("Copy")
 controls.TeamName.Text="Raid group"
 click("Save")
@@ -78,7 +82,7 @@ click("Chest")
 click("Equip")
 assert(Lineup.same(equipped,{"e","c"}))
 click("Close")
-assert(not editing and not controls.Teams.Visible)
+assert(not editing and not controls.Teams.Visible and launcher.Visible)
 local restored=Store.new("player1",files,0,0)
 assert(restored:role("raid")==1 and restored:role("chest")==5)
 assert(restored:get(1).name=="Raid group" and Lineup.same(restored:get(1).ids,{"a","b"}))

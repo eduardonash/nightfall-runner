@@ -40,10 +40,7 @@ function Panel.new(parent,store,api)
         button.BackgroundColor3=on and accent or tile
         button.TextColor3=on and base or ink
     end
-    local open=widget("TextButton",gui,"OpenTeams","Teams",0,0,82,34)
-    open.AnchorPoint=Vector2.new(1,0.5)
-    open.Position=UDim2.new(1,-16,0.65,0)
-    highlight(open,true)
+    local open=api.teamsButton
     local panel=widget("Frame",gui,"Teams","",0,0,326,420)
     panel.Visible=false
     panel.BackgroundColor3=base
@@ -220,6 +217,7 @@ function Panel.new(parent,store,api)
     end)
     gui.Parent=parent
     fit()
+    open.Visible=true
     return gui
 end
 

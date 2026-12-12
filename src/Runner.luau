@@ -42,7 +42,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = config.MobileSafeMode and isTouch
-local state = { version="0.9.0", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.1", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -478,8 +478,9 @@ local function switchTeam(ids)
     return false,"Team switch not confirmed"
 end
 
-do
+if overlay and overlay.teamsButton then
     local ok,gui=pcall(embedded.TeamPanel().new,player:WaitForChild("PlayerGui"),savedTeams,{
+        teamsButton=overlay.teamsButton,
         equipped=equipped, validate=validateTeam, same=Lineup.same,
         capacity=function() return read("EquipSlots") or 0 end,
         editing=function(open) state.editingTeams=open end,
