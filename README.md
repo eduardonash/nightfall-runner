@@ -1,5 +1,11 @@
 # Nightfall Runner
 
+## 0.8.8 · December 12, 2026
+
+Raid targeting checks each eligible group member and prioritizes Evil Santa, other bosses, then enemies marked as ranged. Live enemy classifications and separate Holiday event entry remain unverified.
+
+With `FarmWhileCapped` enabled, the runner also farms during a reported raid cooldown. It carries the result timer back to the overworld and waits for both the cooldown and win allowance before resuming. Only an exhausted allowance triggers the private server rejoin option. The overlay distinguishes a cooldown from an hourly refill.
+
 A standalone, configuration-only Anime Champions X raid runner. It uses the same verified game interfaces as the main hub and runs independently of VibeUI.
 
 Copy [loader.luau](loader.luau), edit the configuration above the loadstring, then execute it. Keep your configured webhook URL in your private executor copy. Settings remain in the config block; the overlay displays the current raid and tier.

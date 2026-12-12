@@ -1,5 +1,13 @@
 local Session = {}
 
+function Session.enemyPriority(id, definition, boss)
+    local name = tostring(id or "") .. " " .. tostring(definition and definition.displayName or "")
+    if name:lower():gsub("[%W_]", ""):find("evilsanta", 1, true) then return 4 end
+    if boss then return 3 end
+    if definition and (definition.ranged == true or definition.class == "Ranged") then return 2 end
+    return 1
+end
+
 function Session.raidOrder(offers, getBase, target, preferHoliday, alreadyPlayed)
     local function normalize(value)
         return (value:lower():gsub("[%W_]", ""))

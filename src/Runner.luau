@@ -39,7 +39,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = config.MobileSafeMode and isTouch
-local state = { version="0.8.7", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.8.8", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -147,6 +147,7 @@ if saved then
     end
     state.holidayPlayed, state.runningHoliday = saved.holidayPlayed, saved.runningHoliday
     state.raidName, state.tier, state.tierCeiling, state.winStreak = saved.raidName, saved.tier, saved.tierCeiling, saved.winStreak
+    state.continueAt = saved.continueAt
     state.nextRaidAt, state.cooldownRunId = saved.nextRaidAt, saved.cooldownRunId
     state.pendingRaidStart = saved.pendingRaidStart
     state.oneRaidEntered = saved.oneRaidEntered == true
@@ -162,6 +163,7 @@ checkpoint = function(active)
         farmRewards=session.farmRewards, farmSeconds=session.farmSeconds,
         holidayPlayed=state.holidayPlayed, runningHoliday=state.runningHoliday,
         raidName=state.raidName, tier=state.tier, tierCeiling=state.tierCeiling, winStreak=state.winStreak,
+        continueAt=state.continueAt,
         nextRaidAt=state.nextRaidAt, cooldownRunId=state.cooldownRunId, pendingRaidStart=state.pendingRaidStart,
         oneRaidEntered=state.oneRaidEntered,
         privateServerPrompted=state.privateServerPrompted,
@@ -185,11 +187,10 @@ local function raidCapRemaining(now)
     return Cycle.allowanceWait(Raid, read("RaidAllowance"), now)
 end
 local function raidCooldown(snapshot, serverNow)
-    if type(Raid.allowanceLeft) == "function" then
-        return math.max(raidCapRemaining(serverNow), Cycle.cooldownRemaining(snapshot and snapshot.continueReadyAt, serverNow)), false
-    end
-    local estimate = snapshot and state.cooldownRunId == snapshot.runId and state.nextRaidAt
-    return Cycle.raidCooldown(read("RaidCooldownEndsAt"), estimate, serverNow, snapshot and snapshot.startedAtServerTime)
+    local estimate
+    if type(Raid.allowanceLeft) ~= "function" then estimate = state.nextRaidAt end
+    return Cycle.entryWait(serverNow, raidCapRemaining(serverNow), read("RaidCooldownEndsAt"),
+        snapshot and snapshot.continueReadyAt or state.continueAt, estimate)
 end
 local function text(value)
     if type(value) == "table" then return Localize.PlayerText.show(value) end
@@ -589,11 +590,12 @@ local function fight(root, farmWorld)
     for id, owner in world:query(C.Player) do if owner == player then playerEntity = id; break end end
     if not playerEntity then state.status = "Waiting for player replication"; return end
     local best, distance, boss, enemyPacks, bestFarmCount = nil, math.huge, false, 0, 0
+    local bestPriority = 0
     for pack, summary in pairs(Packs.activeSummaries()) do
         if not summary.centroid or world:get(pack, C.PackWorld) ~= farmWorld then continue end
         local delta = (summary.centroid - root.Position).Magnitude
         if farmWorld then
-            if delta >= 2000 then continue end
+            -- PackWorld already limits farming to the selected world.
             local count = 0
             for _, member in ipairs(summary.members) do
                 if not isTargetableEnemy(playerEntity, member) then continue end
@@ -611,13 +613,18 @@ local function fight(root, farmWorld)
                 best, distance, bestFarmCount = { pack = pack, position = summary.centroid }, delta, count
             end
         else
-            local member = summary.members[1]
-            if not member or not isTargetableEnemy(playerEntity, member) then continue end
-            local character = world:get(member, C.Character)
-            local isBoss = character and Characters.isBoss(character) or false
+            local priority = 0
+            for _, member in ipairs(summary.members) do
+                if not isTargetableEnemy(playerEntity, member) then continue end
+                local character = world:get(member, C.Character)
+                local definition = character and Characters.get(character)
+                priority = math.max(priority, Session.enemyPriority(character, definition, character and Characters.isBoss(character)))
+            end
+            if priority == 0 then continue end
             enemyPacks += 1
-            if delta < 2000 and (best == nil or isBoss and not boss or isBoss == boss and delta < distance) then
-                best, distance, boss = { pack = pack, position = summary.centroid }, delta, isBoss
+            if delta < 2000 and (priority > bestPriority or priority == bestPriority and delta < distance) then
+                best, distance, boss = { pack = pack, position = summary.centroid }, delta, priority >= 3
+                bestPriority = priority
             end
         end
     end
@@ -677,7 +684,7 @@ local function stopRefillFarming()
     lastFarmPack, lastFarmRoot = nil, nil
 end
 
-local function farmBetweenRaids(root, now, seconds, items)
+local function farmBetweenRaids(root, now, seconds, items, capped)
     local current = player:GetAttribute("OverworldWorldId")
     local target = farmDestination or (farmPreference == "current" and current)
     local clearedBosses = read("ClearedBosses")
@@ -690,9 +697,9 @@ local function farmBetweenRaids(root, now, seconds, items)
             end
         end
     end
-    state.detail = seconds and ("Raid allowance refills in " .. Session.duration(seconds)) or "One raid test · farming mobs"
+    state.detail = seconds and ((capped and "Raid allowance refills in " or "Raid cooldown · ") .. Session.duration(seconds)) or "One raid test · farming mobs"
     state.raidCapDisplay = state.detail
-    if farmPreference == "off" or farmPreference == "" then stopRefillFarming(); state.status = seconds and "Raid win cap reached" or "One raid test finished · farming disabled"; return end
+    if farmPreference == "off" or farmPreference == "" then stopRefillFarming(); state.status = seconds and (capped and "Raid win cap reached" or "Waiting for raid cooldown") or "One raid test finished · farming disabled"; return end
     if not target or not Overworld.isWorldReleased(target) then stopRefillFarming(); state.status = "Choose a farm world outside Champion City"; return end
     if not Overworld.isWorldUnlocked(clearedBosses, target) then stopRefillFarming(); state.status = "Farm world is locked"; return end
     if current ~= target then
@@ -754,9 +761,10 @@ local function completeRun(now)
     local serverNow = workspace:GetServerTimeNow()
     local capRemaining = raidCapRemaining(serverNow)
     -- Refresh offers in the world, where the lobby service is available.
+    state.continueAt = snapshot.continueReadyAt
     if state.runningHoliday then state.holidayPlayed = true end
     if config.PreferHoliday or capRemaining > 0 or snapshot.noRetry == true
-        or (farmPreference ~= "off" and farmPreference ~= "" and Cycle.cooldownRemaining(snapshot.continueReadyAt, serverNow) > 0) then
+        or (farmPreference ~= "off" and farmPreference ~= "" and raidCooldown(snapshot, serverNow) > 0) then
         action = "lobby"
     end
     if action=="retry" then
@@ -803,6 +811,7 @@ local function completeRun(now)
         state.status = capRemaining > 0 and "Raid win cap reached · returning to the world" or "Returning to the world to select a raid"
     end
     if now >= (state.nextReturn or 0) then
+        checkpoint(true)
         state.nextReturn=now+12
         state.returnThread=task.spawn(function()
             local ok,reason=pcall(Results.SetVote,"lobby")
@@ -971,13 +980,16 @@ local function step(now)
             end
         end
     end
-    local waiting, refillAt = raidCapRemaining(workspace:GetServerTimeNow())
+    local serverNow = workspace:GetServerTimeNow()
+    local cap, refillAt = raidCapRemaining(serverNow)
+    local waiting = raidCooldown(nil, serverNow)
     if waiting > 0 then
         if oneRaidTest then
             state.status = "One raid test · waiting for the raid allowance"
             state.raidCapDisplay = "Raid allowance refills in " .. Session.duration(waiting)
         else
-            local message, requested = invite.rejoinWhenCapped(refillAt)
+            local message, requested
+            if cap > 0 then message, requested = invite.rejoinWhenCapped(refillAt) end
             if message then
                 note(message)
                 if requested then
@@ -987,7 +999,7 @@ local function step(now)
                 end
                 if overlay then overlay:showPrivateServerLink(message) end
             end
-            farmBetweenRaids(root, now, waiting, items)
+            farmBetweenRaids(root, now, waiting, items, cap > 0)
         end
         return
     end

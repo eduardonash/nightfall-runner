@@ -57,6 +57,14 @@ function Cycle.raidCooldown(endsAt, estimatedEndsAt, serverNow, startedAt)
     return Cycle.cooldownRemaining(estimatedEndsAt, serverNow), true
 end
 
+-- A result deadline survives the teleport. The old four-minute estimate
+-- must never create a wait on servers with an hourly allowance.
+function Cycle.entryWait(now, cap, endsAt, continueAt, legacyEstimate)
+    local wait = math.max(cap, Cycle.cooldownRemaining(endsAt, now), Cycle.cooldownRemaining(continueAt, now))
+    if wait > 0 or legacyEstimate == nil then return wait, false end
+    return Cycle.raidCooldown(endsAt, legacyEstimate, now)
+end
+
 function Cycle.action(config, status)
     if config.OneRaidPrivateServerTest or config.OneRaidFarmTest then return "lobby" end
     if not config.AutoRetry or (status ~= "victory" and config.RaidTier == "Auto") then return "lobby" end

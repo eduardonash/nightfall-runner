@@ -7,7 +7,7 @@ import tempfile
 root = Path(__file__).resolve().parent.parent
 runner = (root / 'src/Runner.luau').read_text(encoding='utf-8')
 overlay = (root / 'src/Overlay.luau').read_text(encoding='utf-8')
-view = runner[runner.index('local function discardOverlay'):runner.index('local overlayOK,createdOverlay')]
+view = runner[runner.index('local function discardOverlay'):runner.index('local privateServerLink = embedded.PrivateServerLink()')]
 refresh = runner[runner.index('        if overlay and now >= nextOverlay then'):runner.index('        task.wait(0.35)')]
 source = r'''
 local function setup(safe,view)
