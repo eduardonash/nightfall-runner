@@ -8,7 +8,7 @@ end
 local supplied = environment.Config or {}
 assert(type(supplied) == "table", "Config must be a table")
 local defaults = {
-    Enabled = true, TargetRaid = "Auto", RaidTier = "Auto", FarmWhileCapped = "Off",
+    Enabled = true, PreferHoliday = true, TargetRaid = "Auto", RaidTier = "Auto", FarmWhileCapped = "Off",
     AutoRetry = true, OneRaidPrivateServerTest = false, OneRaidFarmTest = false,
     BoostFPS = true, FPSCap = 30, MobileSafeMode = true,
     AutoAbilities = true,
@@ -145,6 +145,7 @@ if saved then
     else
         note("Reward tracking corrected; old unverified totals cleared")
     end
+    state.holidayPlayed, state.runningHoliday = saved.holidayPlayed, saved.runningHoliday
     state.raidName, state.tier, state.tierCeiling, state.winStreak = saved.raidName, saved.tier, saved.tierCeiling, saved.winStreak
     state.nextRaidAt, state.cooldownRunId = saved.nextRaidAt, saved.cooldownRunId
     state.pendingRaidStart = saved.pendingRaidStart
@@ -159,6 +160,7 @@ checkpoint = function(active)
         performance=performance and performance:checkpoint() or nil,
         completed=session.completed, rewards=session.rewards, seen=session.seen,
         farmRewards=session.farmRewards, farmSeconds=session.farmSeconds,
+        holidayPlayed=state.holidayPlayed, runningHoliday=state.runningHoliday,
         raidName=state.raidName, tier=state.tier, tierCeiling=state.tierCeiling, winStreak=state.winStreak,
         nextRaidAt=state.nextRaidAt, cooldownRunId=state.cooldownRunId, pendingRaidStart=state.pendingRaidStart,
         oneRaidEntered=state.oneRaidEntered,
@@ -464,25 +466,23 @@ local function selectRaid()
         if block and block ~= "" then return nil, text(block) end
         return plan
     end
-    local desired = config.TargetRaid:lower():gsub("[%W_]", "")
+    local ordered, holidayCount, present = Session.raidOrder(pairsOffered, Raid.getBase,
+        config.TargetRaid, config.PreferHoliday, state.holidayPlayed)
+    if not present and #pairsOffered > 0 then state.holidayPlayed = false end
     local maximum = Party.playableTier(access, standing)
     if config.RaidTier == "Auto" and state.tierCeiling then maximum = math.min(maximum, state.tierCeiling) end
     local refusal = "Waiting for the selected raid or unlock requirements"
-    for _, pair in ipairs(pairsOffered) do
-        local base = Raid.getBase(pair.baseId)
-        local matches = desired == "auto" or pair.baseId:gsub("[%W_]", "") == desired or base.displayName:lower():gsub("[%W_]", "") == desired
-        if matches then
-            local tier = Session.selectTier(pair.baseId, maximum, weakest, Raid.enemyLevel, function(candidate)
-                return Party.isTierPlayable(access, standing, candidate)
-            end, config.RaidTier)
-            if tier then
-                local plan, reason = eligibleChallenge(pair.baseId, tier)
-                if plan then return plan end
-                refusal = reason
-            else
-                refusal = config.RaidTier == "Auto" and "Team levels are below the selected raid's eligible tiers"
-                    or string.format("Tier %d is locked or unavailable for this raid", config.RaidTier)
-            end
+    for index, pair in ipairs(ordered) do
+        local tier = Session.selectTier(pair.baseId, maximum, weakest, Raid.enemyLevel, function(candidate)
+            return Party.isTierPlayable(access, standing, candidate)
+        end, config.RaidTier)
+        if tier then
+            local plan, reason = eligibleChallenge(pair.baseId, tier)
+            if plan then return plan, nil, index <= holidayCount end
+            refusal = reason
+        else
+            refusal = config.RaidTier == "Auto" and "Team levels are below the selected raid's eligible tiers"
+                or string.format("Tier %d is locked or unavailable for this raid", config.RaidTier)
         end
     end
     return nil, refusal
@@ -753,7 +753,9 @@ local function completeRun(now)
     local action = Cycle.action(config, snapshot.status)
     local serverNow = workspace:GetServerTimeNow()
     local capRemaining = raidCapRemaining(serverNow)
-    if capRemaining > 0 or snapshot.noRetry == true
+    -- Refresh offers in the world, where the lobby service is available.
+    if state.runningHoliday then state.holidayPlayed = true end
+    if config.PreferHoliday or capRemaining > 0 or snapshot.noRetry == true
         or (farmPreference ~= "off" and farmPreference ~= "" and Cycle.cooldownRemaining(snapshot.continueReadyAt, serverNow) > 0) then
         action = "lobby"
     end
@@ -995,7 +997,7 @@ local function step(now)
         Network.RetreatUnits:FireServer()
     end
     if buyKeyIfAvailable() then return end
-    local plan, reason = selectRaid()
+    local plan, reason, holiday = selectRaid()
     if not plan then state.status = reason; return end
     local chosen = plan.gamemodeData
     state.raidName = Raid.getBase(chosen.baseId).displayName .. " · tier " .. chosen.tier
@@ -1015,6 +1017,7 @@ local function step(now)
         return
     end
     if now >= (state.departureAt or 0) then
+        state.runningHoliday = holiday
         state.status = "Entering " .. state.raidName
         state.baseline = table.clone(read("Items"))
         checkpoint(true)

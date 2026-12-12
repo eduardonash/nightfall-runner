@@ -1,4 +1,27 @@
 local Session = {}
+
+function Session.raidOrder(offers, getBase, target, preferHoliday, alreadyPlayed)
+    local function normalize(value)
+        return (value:lower():gsub("[%W_]", ""))
+    end
+    local desired = normalize(target)
+    local priority, regular = {}, {}
+    local present = false
+    for _, pair in ipairs(offers) do
+        local id = normalize(pair.baseId)
+        local name = normalize(getBase(pair.baseId).displayName)
+        local holiday = id:find("holiday", 1, true) or name:find("holiday", 1, true)
+        if preferHoliday and holiday and desired ~= id and desired ~= name then
+            present = true
+            if not alreadyPlayed then table.insert(priority, pair) end
+        elseif desired == "auto" or desired == id or desired == name then
+            table.insert(regular, pair)
+        end
+    end
+    local count = #priority
+    for _, pair in ipairs(regular) do table.insert(priority, pair) end
+    return priority, count, present
+end
 local farmCurrencies = { "gold", "gems", "raid_medal" }
 
 function Session.rates(rewards, elapsedSeconds)
