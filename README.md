@@ -62,7 +62,7 @@ getgenv().Config = {
     Enabled = true,                -- Master switch.
     StartPaused = false,           -- True waits for Start raids in Teams.
     TargetRaid = "Auto",           -- Auto or one specific raid name or ID.
-    RaidPriority = {"Holiday", "Curse City", "Marines"}, -- Auto only, first choice first.
+    RaidPriority = {"Holiday", "Curse City", "Marines"}, -- Raids: Holiday (christmas), Curse City (curse_city), Marines (marines). Auto only, highest priority first.
     RaidTier = "Auto",              -- Auto or an exact unlocked tier, e.g. 6 or "6". 0 = introductory.
     AutoRetry = true,              -- Native retries for fixed targets or unranked Auto.
     FarmWhileCapped = "Off",       -- Off, Current, or an unlocked world name such as Curse City.
