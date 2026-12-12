@@ -1,8 +1,19 @@
 # Nightfall Runner
 
+## 0.9.0 · December 12, 2026
+
+Open **Teams** on the right edge of the screen. The small panel works with the game visible or hidden. Opening it pauses new overworld departures while you edit. An active raid continues.
+
+1. Choose one of five slots and enter a name. A dot marks a saved slot.
+2. Search and tap champions to add or remove them, or choose **Use equipped** to copy your current lineup. Selected numbers show the lineup order. The last five characters of each ID help distinguish duplicates.
+3. Tap **Save team**. Tap **Raid** or **Chest** to assign the saved slot. Tap the highlighted role again to clear it. **Equip** requests the displayed lineup immediately while idle in the overworld.
+4. Close the panel to resume. If there are unsaved changes, tap again within three seconds to discard them.
+
+Teams and assignments live in `NightfallRunnerTeams_<UserId>.json` on this device. Runner does not read or overwrite Hub slots or game presets. Existing Hub teams must be saved separately in Runner. The loader slot numbers set initial assignments until the panel saves its own choices. Chest assignments are temporary and the runner attempts to restore the prior team after a claim.
+
 ## 0.8.9 · December 12, 2026
 
-RaidTeamSlot and ChestTeamSlot use the Hub's five local team files for the same account and device. Zero disables each switch. Save teams before starting the runner. A chest claim attempts to restore the previous lineup even if the claim fails. A failed restore stops the runner. Changes to saved slots take effect on reload.
+This release used Hub team files. Version 0.9.0 replaces them with separate Runner slots. A failed chest team restore stops the runner.
 
 The overlay passed 86,400 simulated updates with no additional UI instances after warmup. This measures the isolated overlay, not live Roblox process memory.
 
@@ -12,9 +23,9 @@ Raid targeting checks each eligible group member and prioritizes Evil Santa, oth
 
 With `FarmWhileCapped` enabled, the runner also farms during a reported raid cooldown. It carries the result timer back to the overworld and waits for both the cooldown and win allowance before resuming. Only an exhausted allowance triggers the private server rejoin option. The overlay distinguishes a cooldown from an hourly refill.
 
-A standalone, configuration-only Anime Champions X raid runner. It uses the same verified game interfaces as the main hub and runs independently of VibeUI.
+A standalone Anime Champions X raid runner with its own team editor and overlay.
 
-Copy [loader.luau](loader.luau), edit the configuration above the loadstring, then execute it. Keep your configured webhook URL in your private executor copy. Settings remain in the config block; the overlay displays the current raid and tier.
+Copy [loader.luau](loader.luau), edit the configuration above the loadstring, then execute it. Keep your configured webhook URL in your private executor copy. The overlay displays the current raid and tier.
 
 ```lua
 getgenv().Config = {

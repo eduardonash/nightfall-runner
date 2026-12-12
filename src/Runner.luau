@@ -42,7 +42,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = config.MobileSafeMode and isTouch
-local state = { version="0.8.9", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.0", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -60,6 +60,7 @@ function state.stop(reason)
     if state.retryThread then pcall(task.cancel,state.retryThread) end
     if state.returnThread then pcall(task.cancel,state.returnThread) end
     if performance then performance:destroy() end
+    if state.teamGui then state.teamGui:Destroy(); state.teamGui=nil end
     if overlay then pcall(overlay.destroy,overlay) end
     if renderDisabled then pcall(RunService.Set3dRenderingEnabled, RunService, true) end
 end
@@ -445,19 +446,28 @@ local function perform(key, label, callback)
 end
 
 local Lineup = embedded.LiveLineup()
-local savedTeams = {}
+local savedTeams = embedded.TeamStore().new("NightfallRunnerTeams_"..player.UserId..".json",{
+    load=function(path)
+        if isfile(path) then return Http:JSONDecode(readfile(path)) end
+    end,
+    save=function(path,value)
+        local raw=Http:JSONEncode(value)
+        writefile(path,raw)
+        return readfile(path)==raw
+    end,
+},config.RaidTeamSlot,config.ChestTeamSlot)
 local function loadTeam(slot)
-    if savedTeams[slot] then return savedTeams[slot] end
-    local path = "NightfallTeam_" .. player.UserId .. "_" .. slot .. ".json"
-    local ok, value = pcall(function() return Http:JSONDecode(readfile(path)) end)
-    if not ok or type(value) ~= "table" then return nil,"Save team slot " .. slot .. " in Hub first" end
-    savedTeams[slot] = value
-    return value
+    local saved=savedTeams:get(slot)
+    if not saved then return nil,"Open Teams and save slot "..slot end
+    return saved.ids
 end
 local function equipped() return read("EquippedChampions") end
+local function validateTeam(ids)
+    return Lineup.validate(ids,read("Champions"),read("EquipSlots"),require(R.Shared.ChampionRules))
+end
 local function switchTeam(ids)
     if Globals.TeamChangeBlock and F.peek(Globals.TeamChangeBlock) then return false,"Team changes are locked" end
-    local valid, reason = Lineup.validate(ids,read("Champions"),read("EquipSlots"),require(R.Shared.ChampionRules))
+    local valid, reason = validateTeam(ids)
     if not valid then return false,reason end
     Network.SetEquippedChampions:FireServer(valid)
     local deadline = os.clock()+5
@@ -466,6 +476,31 @@ local function switchTeam(ids)
         if Lineup.same(equipped(),valid) then return true end
     until os.clock()>=deadline
     return false,"Team switch not confirmed"
+end
+
+do
+    local ok,gui=pcall(embedded.TeamPanel().new,player:WaitForChild("PlayerGui"),savedTeams,{
+        equipped=equipped, validate=validateTeam, same=Lineup.same,
+        capacity=function() return read("EquipSlots") or 0 end,
+        editing=function(open) state.editingTeams=open end,
+        list=function()
+            local list={}
+            for uid,champion in pairs(read("Champions") or {}) do
+                local def=Characters.get(champion.id)
+                local label=string.format("%s%s · Lv %s · %s",champion.shiny and "★ " or "",
+                    def.displayName or champion.id,Level.resolve(champion).level,tostring(uid):sub(-5))
+                table.insert(list,{id=uid,label=label})
+            end
+            return list
+        end,
+        equip=function(ids)
+            if state.busy or F.peek(Transition.Active) or F.peek(Globals.GamemodeId)~="overworld" then
+                return false,"Equip while idle in the overworld"
+            end
+            return switchTeam(ids)
+        end,
+    })
+    if ok then state.teamGui=gui else warn("Nightfall Teams: "..tostring(gui)) end
 end
 
 local function currentRoster()
@@ -629,8 +664,9 @@ local function collectChest(root)
                 return false, "Waiting for chest confirmation"
             end
             perform("chest/" .. id, "Collecting raid chest", function()
-                if config.ChestTeamSlot == 0 then return claim() end
-                local team, reason = loadTeam(config.ChestTeamSlot)
+                local slot=savedTeams:role("chest")
+                if slot == 0 then return claim() end
+                local team, reason = loadTeam(slot)
                 if not team then return false, reason end
                 local ok, message, review = Lineup.withTeam(team,true,equipped,switchTeam,claim)
                 if review then warn("Nightfall: " .. message); state.stop(message) end
@@ -1016,6 +1052,11 @@ local function step(now)
         return
     end
     if mode ~= "overworld" then state.status = "Waiting for the current activity to finish"; return end
+    if state.editingTeams then
+        if state.farmingWhileCapped then stopRefillFarming() end
+        state.status="Editing teams · close Teams to resume"
+        return
+    end
     if config.OneRaidFarmTest then
         if state.oneRaidEntered then
             if not state.privateServerPrompted then
@@ -1073,8 +1114,9 @@ local function step(now)
         stopRefillFarming()
         Network.RetreatUnits:FireServer()
     end
-    if config.RaidTeamSlot > 0 then
-        local team, reason = loadTeam(config.RaidTeamSlot)
+    local raidSlot=savedTeams:role("raid")
+    if raidSlot > 0 then
+        local team, reason = loadTeam(raidSlot)
         if not team then state.status = reason; return end
         if not Lineup.same(team,equipped()) then
             perform("raid-team","Equipping raid team",function() return switchTeam(team) end)

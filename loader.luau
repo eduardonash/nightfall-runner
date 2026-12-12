@@ -1,7 +1,7 @@
 getgenv().Config = {
     Enabled = true,                -- Set false to stop the runner.
-    RaidTeamSlot = 0,              -- Hub saved team 1–5, or 0 to keep current.
-    ChestTeamSlot = 0,             -- Temporary team 1–5, or 0 to keep current.
+    RaidTeamSlot = 0,              -- Initial Runner slot 1–5. Teams panel saves future choices.
+    ChestTeamSlot = 0,             -- Initial temporary slot. 0 keeps the current team.
     PreferHoliday = true,          -- One Holiday run per offer. Return to the world after each raid.
     TargetRaid = "Auto",            -- Auto, marines, or curse_city. Display names also work.
     RaidTier = "Auto",              -- Auto or an exact unlocked tier, e.g. 6 or "6". 0 is introductory.
