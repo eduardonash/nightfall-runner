@@ -66,3 +66,18 @@ local ranked=Session.raidOrder(regularOffers,function(id) return {displayName=id
     "Auto",false,0,cap>0,{"Holiday","Curse City","Marines"})
 assert(ranked[1].baseId=="curse_city")
 print("Holiday to regular raid handoff passed")
+
+local config={TargetRaid="Auto",RaidPriority={"Holiday","Curse City","Marines"}}
+table.insert(regularOffers,{baseId="christmas"})
+local remaining=0
+local function choose()
+    local order=Session.raidOrder(regularOffers,function(id) return {displayName=id} end,
+        "Auto",false,remaining,false,config.RaidPriority)
+    return {gamemodeData=order[1]}
+end
+assert(Cycle.matchesPriority(config,"curse_city",choose))
+assert(not Cycle.matchesPriority(config,"fire_clan",choose))
+remaining=1
+assert(not Cycle.matchesPriority(config,"curse_city",choose))
+assert(Cycle.matchesPriority(config,"christmas",choose))
+print("Highest eligible retry with Holiday capped and refilled passed")

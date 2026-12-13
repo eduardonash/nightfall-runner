@@ -50,7 +50,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = isTouch and not inputService.MouseEnabled
-local state = { version="0.9.10", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.11", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -944,11 +944,12 @@ local function completeRun(now)
             action="lobby"
         end
     end
-    -- Only a lower priority needs fresh lobby offers. The results countdown
-    -- delays the vote but is not a farming cooldown.
-    if not id or not Cycle.matchesPriority(config,id,Raid.getBase(id).displayName)
-        or capRemaining > 0 or snapshot.noRetry == true
-        or (farmPreference ~= "off" and farmPreference ~= "" and Cycle.cooldownRemaining(read("RaidCooldownEndsAt"),serverNow)>0) then
+    -- Once a vote is pending, keep handling its confirmation even if offers rotate.
+    if state.retryRequestedAt then
+        action="retry"
+    elseif not id or capRemaining > 0 or snapshot.noRetry == true
+        or (farmPreference ~= "off" and farmPreference ~= "" and Cycle.cooldownRemaining(read("RaidCooldownEndsAt"),serverNow)>0)
+        or (action=="retry" and not Cycle.matchesPriority(config,id,selectRaid)) then
         action = "lobby"
     end
     if action=="retry" then

@@ -73,15 +73,11 @@ function Cycle.entryWait(now, cap, endsAt, snapshot, legacyEstimate)
     return Cycle.raidCooldown(endsAt, legacyEstimate, now)
 end
 
-function Cycle.matchesPriority(config,id,name)
-    local function normalize(value)
-        return (value:lower():gsub("[%W_]",""))
-    end
-    local first = normalize(config.TargetRaid)=="auto" and config.RaidPriority[1]
-    if not first then return not config.PreferHoliday or id=="christmas" end
-    local key=normalize(first)
-    return key==normalize(id) or key==normalize(name)
-        or id=="christmas" and (key=="holiday" or key=="holidayraid")
+function Cycle.matchesPriority(config,id,selectRaid)
+    local ranked = config.TargetRaid:lower():gsub("[%W_]","")=="auto" and #config.RaidPriority>0
+    if not ranked and not config.PreferHoliday then return true end
+    local plan = selectRaid()
+    return plan ~= nil and plan.gamemodeData.baseId==id
 end
 
 function Cycle.action(config, status)

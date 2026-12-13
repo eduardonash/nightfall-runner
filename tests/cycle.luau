@@ -89,13 +89,12 @@ print("Retry decisions, timeout fallback and in-place reward-baseline checks pas
 
 local ranked={TargetRaid="Auto",RaidPriority={"Holiday","Curse City"},AutoRetry=true}
 assert(Cycle.action(ranked,"victory")=="retry")
-assert(Cycle.matchesPriority(ranked,"christmas","Winter Festival"))
-assert(not Cycle.matchesPriority(ranked,"curse_city","Curse City"))
-ranked.RaidPriority={"Curse City","Holiday"}
-assert(Cycle.matchesPriority(ranked,"curse_city","Curse City"))
-assert(not Cycle.matchesPriority(ranked,"christmas","Holiday Raid"))
+local function selected() return {gamemodeData={baseId="curse_city"}} end
+assert(Cycle.matchesPriority(ranked,"curse_city",selected))
+assert(not Cycle.matchesPriority(ranked,"christmas",selected))
+assert(not Cycle.matchesPriority(ranked,"curse_city",function() return nil end))
 ranked.TargetRaid="Holiday"
-assert(Cycle.matchesPriority(ranked,"christmas","Holiday Raid"))
+assert(Cycle.matchesPriority(ranked,"christmas",function() error("unexpected ranking") end))
 ranked.AutoRetry=false
 assert(Cycle.action(ranked,"victory")=="lobby")
 print("Ranked raid retry tests passed")

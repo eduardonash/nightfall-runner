@@ -1155,15 +1155,11 @@ function Cycle.entryWait(now, cap, endsAt, snapshot, legacyEstimate)
     return Cycle.raidCooldown(endsAt, legacyEstimate, now)
 end
 
-function Cycle.matchesPriority(config,id,name)
-    local function normalize(value)
-        return (value:lower():gsub("[%W_]",""))
-    end
-    local first = normalize(config.TargetRaid)=="auto" and config.RaidPriority[1]
-    if not first then return not config.PreferHoliday or id=="christmas" end
-    local key=normalize(first)
-    return key==normalize(id) or key==normalize(name)
-        or id=="christmas" and (key=="holiday" or key=="holidayraid")
+function Cycle.matchesPriority(config,id,selectRaid)
+    local ranked = config.TargetRaid:lower():gsub("[%W_]","")=="auto" and #config.RaidPriority>0
+    if not ranked and not config.PreferHoliday then return true end
+    local plan = selectRaid()
+    return plan ~= nil and plan.gamemodeData.baseId==id
 end
 
 function Cycle.action(config, status)
@@ -1654,7 +1650,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = isTouch and not inputService.MouseEnabled
-local state = { version="0.9.10", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.11", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -2548,11 +2544,12 @@ local function completeRun(now)
             action="lobby"
         end
     end
-    -- Only a lower priority needs fresh lobby offers. The results countdown
-    -- delays the vote but is not a farming cooldown.
-    if not id or not Cycle.matchesPriority(config,id,Raid.getBase(id).displayName)
-        or capRemaining > 0 or snapshot.noRetry == true
-        or (farmPreference ~= "off" and farmPreference ~= "" and Cycle.cooldownRemaining(read("RaidCooldownEndsAt"),serverNow)>0) then
+    -- Once a vote is pending, keep handling its confirmation even if offers rotate.
+    if state.retryRequestedAt then
+        action="retry"
+    elseif not id or capRemaining > 0 or snapshot.noRetry == true
+        or (farmPreference ~= "off" and farmPreference ~= "" and Cycle.cooldownRemaining(read("RaidCooldownEndsAt"),serverNow)>0)
+        or (action=="retry" and not Cycle.matchesPriority(config,id,selectRaid)) then
         action = "lobby"
     end
     if action=="retry" then
