@@ -2,6 +2,8 @@
 
 ## 0.9.13 · December 12, 2026
 
+Live MCP check on Curse City Tier 15 — the equipped IDs and hotbar matched all four saved chest champions at both the free and key chest requests and confirmations. One key was consumed. The five raid champions returned in equipped data first and matched the hotbar at the next sample 0.53 seconds later. This single-run check used temporary logging and returned to the lobby after settlement.
+
 With an assigned chest team and team changes unlocked, each chest waits for the equipped IDs and hotbar cards to match the saved lineup in order. The runner checks every 0.05 seconds for up to three seconds. A mismatch or timeout aborts the batch before opening that chest. Manual Equip also checks the hotbar before reporting success. During a game-enforced team lock the runner still collects with the current lineup.
 
 ## 0.9.12 · December 12, 2026
