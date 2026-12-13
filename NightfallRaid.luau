@@ -1147,7 +1147,9 @@ end
 
 -- A result deadline survives the teleport. The old four-minute estimate
 -- must never create a wait on servers with an hourly allowance.
-function Cycle.entryWait(now, cap, endsAt, continueAt, legacyEstimate)
+function Cycle.entryWait(now, cap, endsAt, snapshot, legacyEstimate)
+    -- The results countdown belongs to the current retry vote only.
+    local continueAt = snapshot and snapshot.continueReadyAt
     local wait = math.max(cap, Cycle.cooldownRemaining(endsAt, now), Cycle.cooldownRemaining(continueAt, now))
     if wait > 0 or legacyEstimate == nil then return wait, false end
     return Cycle.raidCooldown(endsAt, legacyEstimate, now)
@@ -1652,7 +1654,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = isTouch and not inputService.MouseEnabled
-local state = { version="0.9.9", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.10", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -1761,7 +1763,6 @@ if saved then
         note("Reward tracking corrected; old unverified totals cleared")
     end
     state.raidName, state.tier, state.tierCeiling, state.winStreak = saved.raidName, saved.tier, saved.tierCeiling, saved.winStreak
-    state.continueAt = saved.continueAt
     state.nextRaidAt, state.cooldownRunId = saved.nextRaidAt, saved.cooldownRunId
     state.pendingRaidStart = saved.pendingRaidStart
     state.oneRaidEntered = saved.oneRaidEntered == true
@@ -1777,7 +1778,6 @@ checkpoint = function(active)
         completed=session.completed, rewards=session.rewards, seen=session.seen,
         farmRewards=session.farmRewards, farmSeconds=session.farmSeconds,
         raidName=state.raidName, tier=state.tier, tierCeiling=state.tierCeiling, winStreak=state.winStreak,
-        continueAt=state.continueAt,
         nextRaidAt=state.nextRaidAt, cooldownRunId=state.cooldownRunId, pendingRaidStart=state.pendingRaidStart,
         oneRaidEntered=state.oneRaidEntered,
         privateServerPrompted=state.privateServerPrompted,
@@ -1818,7 +1818,7 @@ local function raidCooldown(snapshot, serverNow, currentCap)
     local estimate
     if type(Raid.allowanceLeft) ~= "function" then estimate = state.nextRaidAt end
     return Cycle.entryWait(serverNow, currentCap or raidCapRemaining(serverNow), read("RaidCooldownEndsAt"),
-        snapshot and snapshot.continueReadyAt or state.continueAt, estimate)
+        snapshot, estimate)
 end
 local function text(value)
     if type(value) == "table" then return Localize.PlayerText.show(value) end
@@ -2536,7 +2536,6 @@ local function completeRun(now)
     end
     local action = Cycle.action(config, snapshot.status)
     local serverNow = workspace:GetServerTimeNow()
-    state.continueAt = snapshot.continueReadyAt
     local id = state.raidBaseId
     local holiday = id=="christmas"
     local capRemaining = Cycle.allowanceWait(Raid,read("RaidAllowance"),serverNow)
@@ -2793,7 +2792,7 @@ local function step(now)
     end
     local serverNow = workspace:GetServerTimeNow()
     local cap, refillAt = raidCapRemaining(serverNow)
-    local waiting = raidCooldown(nil, serverNow)
+    local waiting = raidCooldown(nil, serverNow, cap)
     if waiting > 0 then
         if oneRaidTest then
             state.status = "One raid test · waiting for the raid allowance"
@@ -2869,7 +2868,7 @@ end
 
 function state.snapshot()
     local elapsed = os.clock() - session.startedAt
-    local cooldown = raidCooldown(state.result, workspace:GetServerTimeNow())
+    local cooldown = raidCooldown(state.mode=="raid" and state.result or nil, workspace:GetServerTimeNow())
     return { version=state.version, mobileSafe=mobileSafe, idleWarning=state.idleWarning, idleSeconds=idle.seconds, idleMethod=idle.method, raidCooldownSeconds=cooldown, overlayError=state.overlayError, performanceError=state.performanceError, status = state.status, detail = state.detail, lastAction = state.lastAction, gameVisible = state.gameVisible, raidsCompleted = session.completed, rewards = table.clone(session.rewards), rates = Session.rates(session.rewards, elapsed), runtimeSeconds = elapsed, webhook = state.webhookStatus, performance=state.performanceNote, fpsCap=performance and performance.appliedFPS, stopped = state.stopped }
 end
 task.spawn(function()

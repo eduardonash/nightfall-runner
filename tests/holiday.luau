@@ -55,3 +55,14 @@ local team={"raid"}
 assert(Lineup.withTeam({"chest"},true,function()return team end,function(t)team=t;return true end,claim,false))
 assert(opened==2 and team[1]=="raid")
 print("Separate win limits and locked/unlocked chest team handling passed")
+
+-- A finished Holiday run must not keep farming active with regular wins left.
+local cap=Cycle.allowanceWait(raid,{used=0},100)
+assert(Cycle.entryWait(100,cap,nil,{continueReadyAt=600})==500)
+assert(Cycle.entryWait(100,cap,nil,nil)==0)
+assert(Cycle.entryWait(100,cap,135,nil)==35)
+local regularOffers={{baseId="fire_clan"},{baseId="curse_city"}}
+local ranked=Session.raidOrder(regularOffers,function(id) return {displayName=id} end,
+    "Auto",false,0,cap>0,{"Holiday","Curse City","Marines"})
+assert(ranked[1].baseId=="curse_city")
+print("Holiday to regular raid handoff passed")

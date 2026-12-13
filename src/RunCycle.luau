@@ -65,7 +65,9 @@ end
 
 -- A result deadline survives the teleport. The old four-minute estimate
 -- must never create a wait on servers with an hourly allowance.
-function Cycle.entryWait(now, cap, endsAt, continueAt, legacyEstimate)
+function Cycle.entryWait(now, cap, endsAt, snapshot, legacyEstimate)
+    -- The results countdown belongs to the current retry vote only.
+    local continueAt = snapshot and snapshot.continueReadyAt
     local wait = math.max(cap, Cycle.cooldownRemaining(endsAt, now), Cycle.cooldownRemaining(continueAt, now))
     if wait > 0 or legacyEstimate == nil then return wait, false end
     return Cycle.raidCooldown(endsAt, legacyEstimate, now)

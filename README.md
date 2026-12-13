@@ -1,5 +1,9 @@
 # Nightfall Runner
 
+## 0.9.10 · December 12, 2026
+
+The retry countdown only applies on the results screen. After returning to the overworld, the runner checks the current win allowance and entry cooldown before farming. When those clear, it stops farming and checks ranked raids against tier and team restrictions.
+
 ## 0.9.9 · December 12, 2026
 
 With `AutoRetry = true`, the first ranked raid can retry after chest collection. Holiday checks its own allowance independently of regular wins. The results countdown no longer sends the runner to farm.
