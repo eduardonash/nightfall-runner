@@ -1,5 +1,9 @@
 # Nightfall Runner
 
+## 0.9.14 · December 13, 2026
+
+`PreserveKeysForHoliday` defaults to true, including for older loaders. Regular raids still open free chests and keep any keys they award. The runner skips the extra key wait on regular raids and only checks merchant key purchases after selecting Holiday. Set `PreserveKeysForHoliday = false` to allow keys in all raids. `UseChestKeys = false` disables key use and purchases everywhere.
+
 ## 0.9.13 · December 12, 2026
 
 Live MCP check on Curse City Tier 15 — the equipped IDs and hotbar matched all four saved chest champions at both the free and key chest requests and confirmations. One key was consumed. The five raid champions returned in equipped data first and matched the hotbar at the next sample 0.53 seconds later. This single-run check used temporary logging and returned to the lobby after settlement.
@@ -96,7 +100,8 @@ getgenv().Config = {
     FPSCap = 0,                   -- 0 leaves the current frame limit unchanged.
     AutoAbilities = true,          -- Activate ready champion abilities.
     AbilitiesOnGuardBreak = false, -- True: only cast against an engaged enemy with broken guard.
-    UseChestKeys = true,           -- False: free chests only; preserve owned keys.
+    UseChestKeys = true,           -- False opens only free chests in every raid.
+    PreserveKeysForHoliday = true, -- Only spend or buy keys for Holiday raids.
     PreferredCard = "Auto", -- Automatic ranking; a card ID only breaks equal-score ties.
     BlackScreenOverlay = true,     -- Black stats view and GPU saving where supported.
     WebhookURL = "",                -- Optional Discord webhook.

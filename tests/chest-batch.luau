@@ -41,3 +41,19 @@ assert(events=="drop,small,raid" and time==0)
 assert(simulate(0,true,true)=="small,key")
 assert(simulate(0,true,false,true)=="drop,small,key,raid")
 print("Chest batch: delayed, available, absent and disabled keys, team lock and failed claim passed")
+
+local config={UseChestKeys=true,PreserveKeysForHoliday=true}
+for _,id in ipairs({"curse_city","fire_clan","marines","ant_hive","future"}) do
+    assert(not Batch.keysAllowed(config,id))
+    events,time=simulate(0,Batch.keysAllowed(config,id))
+    assert(events=="drop,small,raid" and time==0)
+end
+assert(not Batch.keysAllowed(config,nil))
+assert(simulate(0.3,Batch.keysAllowed(config,"christmas"))=="drop,small,key,raid")
+config.PreserveKeysForHoliday=false
+assert(Batch.keysAllowed(config,"curse_city"))
+config.UseChestKeys=false
+assert(not Batch.keysAllowed(config,"christmas"))
+config.PreserveKeysForHoliday=true
+assert(not Batch.keysAllowed(config,"christmas"))
+print("Holiday key reservation and free-only override passed")

@@ -1,5 +1,9 @@
 local Batch={}
 
+function Batch.keysAllowed(config,baseId)
+    return config.UseChestKeys and (not config.PreserveKeysForHoliday or baseId=="christmas")
+end
+
 -- Re-read the inventory and nearby chests after every claim. The small
 -- chest can supply the key for a chest that was initially unavailable.
 function Batch.run(first, findNext, claim, useKeys, clock, pause, cancelled)

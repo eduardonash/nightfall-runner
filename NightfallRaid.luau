@@ -303,6 +303,10 @@ end
 embedded.ChestBatch = function()
 local Batch={}
 
+function Batch.keysAllowed(config,baseId)
+    return config.UseChestKeys and (not config.PreserveKeysForHoliday or baseId=="christmas")
+end
+
 -- Re-read the inventory and nearby chests after every claim. The small
 -- chest can supply the key for a chest that was initially unavailable.
 function Batch.run(first, findNext, claim, useKeys, clock, pause, cancelled)
@@ -1652,7 +1656,7 @@ local defaults = {
     BoostFPS = true, FPSCap = 0,
     AutoAbilities = true,
     AbilitiesOnGuardBreak = false,
-    UseChestKeys = true, PreferredCard = "Auto",
+    UseChestKeys = true, PreserveKeysForHoliday = true, PreferredCard = "Auto",
     BlackScreenOverlay = true, WebhookURL = "",
     WebhookRewardEmojis = {},
 }
@@ -1687,7 +1691,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = isTouch and not inputService.MouseEnabled
-local state = { version="0.9.13", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.14", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -2307,8 +2311,9 @@ local function chooseCard(offered)
     }, Raid.getBoon, config.PreferredCard)
 end
 
-local function buyKeyIfAvailable()
-    if not config.UseChestKeys then return false end
+local ChestBatch=embedded.ChestBatch()
+local function buyKeyIfAvailable(baseId)
+    if not ChestBatch.keysAllowed(config,baseId) then return false end
     if Weekly.keyCount(F.peek(Offers.Keys)) > 0 then return false end
     local items, purchases = read("Items") or {}, read("MerchantWeeklyBuys") or {}
     for merchantId, merchant in pairs(Merchants.getAll()) do
@@ -2327,7 +2332,7 @@ local function buyKeyIfAvailable()
     return false
 end
 
-local ChestBatch=embedded.ChestBatch()
+
 local function collectChest(root)
     local claimed=state.chests
     local function cancelled()
@@ -2340,7 +2345,7 @@ local function collectChest(root)
         local freeList=model:GetAttribute(Chest.FREE_ATTRIBUTE)
         if not key or Chest.opensFor(freeList,player.UserId,0) then return true,true end
         local amount=(read("Items") or {})[key] or 0
-        return config.UseChestKeys and Chest.opensFor(freeList,player.UserId,amount),false
+        return ChestBatch.keysAllowed(config,state.raidBaseId) and Chest.opensFor(freeList,player.UserId,amount),false
     end
     local function findNext(tried)
         local best
@@ -2393,7 +2398,7 @@ local function collectChest(root)
         return false
     end
     local function collectAll()
-        return ChestBatch.run(first,findNext,claim,config.UseChestKeys,os.clock,task.wait,cancelled)
+        return ChestBatch.run(first,findNext,claim,ChestBatch.keysAllowed(config,state.raidBaseId),os.clock,task.wait,cancelled)
     end
     return perform("chest/batch","Collecting raid chests",function()
         local slot=savedTeams:role("chest")
@@ -2727,7 +2732,8 @@ local function step(now)
             -- Keep the pre-departure snapshot across the raid teleport.
             resetRaidState(state.baseline or read("Items"))
             local base,tier=Raid.parseActivityId(F.peek(Globals.ActivityId) or "")
-            if base then state.raidBaseId=base.id; state.raidName=Raid.getTitle(base.id,tier); state.tier=tier end
+            state.raidBaseId=base and base.id
+            if base then state.raidName=Raid.getTitle(base.id,tier); state.tier=tier end
             note("Raid loaded; inventory baseline ready")
         elseif mode == "overworld" then
             state.baseline = nil
@@ -2892,10 +2898,11 @@ local function step(now)
             return
         end
     end
-    if buyKeyIfAvailable() then return end
+
     local plan, reason = selectRaid()
     if not plan then state.status = reason; return end
     local chosen = plan.gamemodeData
+    if buyKeyIfAvailable(chosen.baseId) then return end
     state.raidName = Raid.getBase(chosen.baseId).displayName .. " · tier " .. chosen.tier
     state.tier = chosen.tier
     local lobby = F.peek(Lobby.CurrentLobby)
