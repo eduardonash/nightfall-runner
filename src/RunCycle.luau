@@ -71,6 +71,17 @@ function Cycle.entryWait(now, cap, endsAt, continueAt, legacyEstimate)
     return Cycle.raidCooldown(endsAt, legacyEstimate, now)
 end
 
+function Cycle.matchesPriority(config,id,name)
+    local function normalize(value)
+        return (value:lower():gsub("[%W_]",""))
+    end
+    local first = normalize(config.TargetRaid)=="auto" and config.RaidPriority[1]
+    if not first then return not config.PreferHoliday or id=="christmas" end
+    local key=normalize(first)
+    return key==normalize(id) or key==normalize(name)
+        or id=="christmas" and (key=="holiday" or key=="holidayraid")
+end
+
 function Cycle.action(config, status)
     if config.OneRaidPrivateServerTest or config.OneRaidFarmTest then return "lobby" end
     if not config.AutoRetry or (status ~= "victory" and config.RaidTier == "Auto") then return "lobby" end

@@ -1,5 +1,9 @@
 # Nightfall Runner
 
+## 0.9.9 · December 12, 2026
+
+With `AutoRetry = true`, the first ranked raid can retry after chest collection. Holiday checks its own allowance independently of regular wins. The results countdown no longer sends the runner to farm.
+
 ## 0.9.8 · December 12, 2026
 
 Holiday Raid pins Candy Canes and their hourly rate in the third visible slot. Regular raids pin Raid Medals. Other earned rewards remain scrollable. Ant Hive and Fire Clan are listed beside RaidPriority and remain automatic fallbacks unless ranked explicitly.
@@ -68,7 +72,7 @@ getgenv().Config = {
     TargetRaid = "Auto",           -- Auto or one specific raid name or ID.
     RaidPriority = {"Holiday", "Curse City", "Marines"}, -- Raids: Holiday (christmas), Curse City (curse_city), Marines (marines), Ant Hive (ant_hive), Fire Clan (fire_clan).
     RaidTier = "Auto",              -- Auto or an exact unlocked tier, e.g. 6 or "6". 0 = introductory.
-    AutoRetry = true,              -- Native retries for fixed targets or unranked Auto.
+    AutoRetry = true,              -- Retry the top priority or fixed raid after chests.
     FarmWhileCapped = "Off",       -- Off, Current, or an unlocked world name such as Curse City.
     BoostFPS = true,               -- Reduce visual detail and effects in small batches.
     FPSCap = 0,                   -- 0 leaves the current frame limit unchanged.
@@ -85,7 +89,7 @@ getgenv().Config.RaidTier = tonumber(getgenv().Config.RaidTier) or getgenv().Con
 loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-runner/main/NightfallRaid.luau"))()
 ```
 
-Ranked Auto returns to the lobby after each run to refresh offers, even with `AutoRetry = true`. It skips unavailable, locked, capped or ineligible raids and tries unlisted raids last in offer order. Holiday has its own win limit. Older configs without `RaidPriority` retain their `PreferHoliday` behavior.
+Ranked Auto retries the first choice directly when eligible and returns to the lobby to refresh offers after lower choices. It skips unavailable, locked, capped or ineligible raids and tries unlisted raids last in offer order. Holiday has its own win limit. Older configs without `RaidPriority` retain their `PreferHoliday` behavior.
 
 Move "Curse City" to the front of `RaidPriority` to run it before Holiday. Names and IDs such as `curse_city` work. Use `{}` for plain Auto. Set `TargetRaid = "Marines"` to ignore the list and wait for Marines.
 

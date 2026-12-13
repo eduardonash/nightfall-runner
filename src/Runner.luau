@@ -45,13 +45,12 @@ for key, fallback in pairs(defaults) do
     end
     config[key] = value
 end
-local rankedAuto = config.TargetRaid:lower():gsub("[%W_]","")=="auto" and #config.RaidPriority>0
 local oneRaidTest = config.OneRaidPrivateServerTest or config.OneRaidFarmTest
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = isTouch and not inputService.MouseEnabled
-local state = { version="0.9.8", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.9", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -213,10 +212,10 @@ local function raidCapRemaining(now)
     end
     return waitForRegular,refill
 end
-local function raidCooldown(snapshot, serverNow)
+local function raidCooldown(snapshot, serverNow, currentCap)
     local estimate
     if type(Raid.allowanceLeft) ~= "function" then estimate = state.nextRaidAt end
-    return Cycle.entryWait(serverNow, raidCapRemaining(serverNow), read("RaidCooldownEndsAt"),
+    return Cycle.entryWait(serverNow, currentCap or raidCapRemaining(serverNow), read("RaidCooldownEndsAt"),
         snapshot and snapshot.continueReadyAt or state.continueAt, estimate)
 end
 local function text(value)
@@ -935,17 +934,30 @@ local function completeRun(now)
     end
     local action = Cycle.action(config, snapshot.status)
     local serverNow = workspace:GetServerTimeNow()
-    local capRemaining = raidCapRemaining(serverNow)
-    -- Refresh offers in the world, where the lobby service is available.
     state.continueAt = snapshot.continueReadyAt
-    if rankedAuto or config.PreferHoliday or capRemaining > 0 or snapshot.noRetry == true
-        or (farmPreference ~= "off" and farmPreference ~= "" and raidCooldown(snapshot, serverNow) > 0) then
+    local id = state.raidBaseId
+    local holiday = id=="christmas"
+    local capRemaining = Cycle.allowanceWait(Raid,read("RaidAllowance"),serverNow)
+    if holiday then
+        local allowance = eventAllowance()
+        if Raid.allowanceWins and allowance then
+            capRemaining = Cycle.allowanceWait(Raid,allowance,serverNow,id)
+            if Cycle.allowanceLeft(Raid,allowance,serverNow,id)==0 then action="lobby" end
+        else
+            action="lobby"
+        end
+    end
+    -- Only a lower priority needs fresh lobby offers. The results countdown
+    -- delays the vote but is not a farming cooldown.
+    if not id or not Cycle.matchesPriority(config,id,Raid.getBase(id).displayName)
+        or capRemaining > 0 or snapshot.noRetry == true
+        or (farmPreference ~= "off" and farmPreference ~= "" and Cycle.cooldownRemaining(read("RaidCooldownEndsAt"),serverNow)>0) then
         action = "lobby"
     end
     if action=="retry" then
         local retry=Cycle.retryState(state.retryRequestedAt,now,state.retryFailed)
         if retry=="request" then
-            local remaining, estimated = raidCooldown(snapshot, serverNow)
+            local remaining, estimated = raidCooldown(snapshot, serverNow, capRemaining)
             if remaining > 0 then
                 state.status = "Waiting to retry · " .. (estimated and "about " or "") .. remaining .. "s"
                 return true
@@ -1062,6 +1074,7 @@ local function step(now)
         local stage = Globals.StageLabel and F.peek(Globals.StageLabel)
         local remaining = Globals.StageEnemiesRemaining and F.peek(Globals.StageEnemiesRemaining)
         local base, tier, round = Raid.parseActivityId(F.peek(Globals.ActivityId) or "")
+        if base then state.raidBaseId=base.id end
         local stagesTotal = base and #Raid.roundsOf(base, tier) or 0
         local stageIndex = 0
         local gamemodeState = R:FindFirstChild("GamemodeState")

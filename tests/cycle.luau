@@ -86,3 +86,16 @@ assert(session.completed==2 and session.rewards["item/gold"]==600)
 Cycle.reset(state,{gold=2000})
 assert(state.baseline.gold==2000)
 print("Retry decisions, timeout fallback and in-place reward-baseline checks passed")
+
+local ranked={TargetRaid="Auto",RaidPriority={"Holiday","Curse City"},AutoRetry=true}
+assert(Cycle.action(ranked,"victory")=="retry")
+assert(Cycle.matchesPriority(ranked,"christmas","Winter Festival"))
+assert(not Cycle.matchesPriority(ranked,"curse_city","Curse City"))
+ranked.RaidPriority={"Curse City","Holiday"}
+assert(Cycle.matchesPriority(ranked,"curse_city","Curse City"))
+assert(not Cycle.matchesPriority(ranked,"christmas","Holiday Raid"))
+ranked.TargetRaid="Holiday"
+assert(Cycle.matchesPriority(ranked,"christmas","Holiday Raid"))
+ranked.AutoRetry=false
+assert(Cycle.action(ranked,"victory")=="lobby")
+print("Ranked raid retry tests passed")
