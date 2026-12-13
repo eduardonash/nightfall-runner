@@ -312,7 +312,8 @@ function Batch.run(first, findNext, claim, useKeys, clock, pause, cancelled)
     while current do
         if cancelled() then return false,"Cancelled" end
         tried[current.id]=true
-        local opened=claim(current)
+        local opened,reason=claim(current)
+        if not opened and reason then return false,reason end
         deadline=opened and current.free and useKeys and clock()+0.6 or 0
         repeat
             if cancelled() then return false,"Cancelled" end
@@ -1570,6 +1571,34 @@ function Lineup.same(a,b)
     return true
 end
 
+function Lineup.hotbarMatches(ids,tiles)
+    if not tiles or #ids==0 then return false end
+    local cards={}
+    for _,tile in ipairs(tiles:GetChildren()) do
+        if tile.Name~="HotbarEmptySlot" and tile.Name~="DragPlaceholder"
+            and tile:IsA("GuiObject") and tile.Visible and tile:FindFirstChild("Button") then
+            table.insert(cards,tile)
+        end
+    end
+    if #cards~=#ids then return false end
+    table.sort(cards,function(a,b) return a.LayoutOrder<b.LayoutOrder end)
+    for index,uid in ipairs(ids) do
+        if cards[index].Name~=tostring(uid) then return false end
+    end
+    return true
+end
+
+function Lineup.confirm(ids,current,tiles,clock,pause,cancelled)
+    local deadline=clock()+3
+    repeat
+        if cancelled() then return false,"Cancelled" end
+        if not Lineup.same(current(),ids) then return false,"Equipped team changed" end
+        if Lineup.hotbarMatches(ids,tiles()) then return true end
+        pause(0.05)
+    until clock()>=deadline
+    return false,"Hotbar did not confirm the team"
+end
+
 function Lineup.withTeam(target, temporary, current, equip, action, locked)
     if temporary and locked then return action() end
     local previous = current()
@@ -1658,7 +1687,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = isTouch and not inputService.MouseEnabled
-local state = { version="0.9.12", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.13", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -2104,6 +2133,13 @@ local function loadTeam(slot)
     return saved.ids
 end
 local function equipped() return read("EquippedChampions") end
+local function hotbarTiles()
+    local hud=player.PlayerGui:FindFirstChild("HUD")
+    local bar=hud and hud:FindFirstChild("Hotbar")
+    local bottom=bar and bar:FindFirstChild("Bottom")
+    local champions=bottom and bottom:FindFirstChild("ChampionBar")
+    return champions and champions:FindFirstChild("Tiles")
+end
 local function validateTeam(ids)
     return Lineup.validate(ids,read("Champions"),read("EquipSlots"),require(R.Shared.ChampionRules))
 end
@@ -2146,7 +2182,11 @@ if overlay and overlay.teamsButton then
             if state.busy or F.peek(Transition.Active) or F.peek(Globals.GamemodeId)~="overworld" then
                 return false,"Equip while idle in the overworld"
             end
-            return switchTeam(ids)
+            local ok,reason=switchTeam(ids)
+            if not ok then return false,reason end
+            return Lineup.confirm(ids,equipped,hotbarTiles,os.clock,task.wait,function()
+                return state.stopped or F.peek(Transition.Active)
+            end)
         end,
     })
     if ok then
@@ -2320,12 +2360,20 @@ local function collectChest(root)
     end
     local first=findNext({})
     if not first then return false end
+    local expectedTeam
     local function claim(entry)
         local model,id=entry.model,entry.id
         if not eligible(model,id) then return false end
         player.Character:PivotTo(CFrame.new(model:GetPivot().Position + Vector3.new(0,3,5)))
         task.wait(0.15)
         if cancelled() or not eligible(model,id) then return false end
+        if expectedTeam then
+            state.status="Confirming chest team on hotbar"
+            local ok,reason=Lineup.confirm(expectedTeam,equipped,hotbarTiles,os.clock,task.wait,cancelled)
+            if not ok then return false,reason end
+            if not eligible(model,id) then return false end
+            state.status="Chest team confirmed � opening chest"
+        end
         Network.OpenChest:FireServer(id)
         local deadline=os.clock()+4
         repeat
@@ -2353,7 +2401,9 @@ local function collectChest(root)
         local team,reason=loadTeam(slot)
         if not team then return false,reason end
         local block=Globals.TeamChangeBlock and F.peek(Globals.TeamChangeBlock)
-        local ok,message,review=Lineup.withTeam(team,true,equipped,switchTeam,collectAll,block and block~="")
+        local locked=block and block~=""
+        if not locked then expectedTeam=table.clone(team) end
+        local ok,message,review=Lineup.withTeam(team,true,equipped,switchTeam,collectAll,locked)
         if review then warn("Nightfall: "..message); state.stop(message) end
         return ok,message
     end)

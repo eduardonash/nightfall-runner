@@ -1,5 +1,9 @@
 # Nightfall Runner
 
+## 0.9.13 · December 12, 2026
+
+With an assigned chest team and team changes unlocked, each chest waits for the equipped IDs and hotbar cards to match the saved lineup in order. The runner checks every 0.05 seconds for up to three seconds. A mismatch or timeout aborts the batch before opening that chest. Manual Equip also checks the hotbar before reporting success. During a game-enforced team lock the runner still collects with the current lineup.
+
 ## 0.9.12 · December 12, 2026
 
 Chest claims wait 0.15 seconds after movement and check confirmation every 0.05 seconds. Key checks run every 0.05 seconds for up to 0.6 seconds. Results settle for two seconds from the finish and at least 0.6 seconds from the last confirmed chest. These timers overlap. In-place retries can proceed while webhooks send. Server cooldowns still apply.

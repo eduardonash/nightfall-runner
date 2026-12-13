@@ -7,6 +7,34 @@ function Lineup.same(a,b)
     return true
 end
 
+function Lineup.hotbarMatches(ids,tiles)
+    if not tiles or #ids==0 then return false end
+    local cards={}
+    for _,tile in ipairs(tiles:GetChildren()) do
+        if tile.Name~="HotbarEmptySlot" and tile.Name~="DragPlaceholder"
+            and tile:IsA("GuiObject") and tile.Visible and tile:FindFirstChild("Button") then
+            table.insert(cards,tile)
+        end
+    end
+    if #cards~=#ids then return false end
+    table.sort(cards,function(a,b) return a.LayoutOrder<b.LayoutOrder end)
+    for index,uid in ipairs(ids) do
+        if cards[index].Name~=tostring(uid) then return false end
+    end
+    return true
+end
+
+function Lineup.confirm(ids,current,tiles,clock,pause,cancelled)
+    local deadline=clock()+3
+    repeat
+        if cancelled() then return false,"Cancelled" end
+        if not Lineup.same(current(),ids) then return false,"Equipped team changed" end
+        if Lineup.hotbarMatches(ids,tiles()) then return true end
+        pause(0.05)
+    until clock()>=deadline
+    return false,"Hotbar did not confirm the team"
+end
+
 function Lineup.withTeam(target, temporary, current, equip, action, locked)
     if temporary and locked then return action() end
     local previous = current()

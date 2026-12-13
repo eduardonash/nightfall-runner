@@ -9,7 +9,8 @@ function Batch.run(first, findNext, claim, useKeys, clock, pause, cancelled)
     while current do
         if cancelled() then return false,"Cancelled" end
         tried[current.id]=true
-        local opened=claim(current)
+        local opened,reason=claim(current)
+        if not opened and reason then return false,reason end
         deadline=opened and current.free and useKeys and clock()+0.6 or 0
         repeat
             if cancelled() then return false,"Cancelled" end
