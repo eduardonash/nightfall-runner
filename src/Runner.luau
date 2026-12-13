@@ -50,7 +50,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = isTouch and not inputService.MouseEnabled
-local state = { version="0.9.11", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.12", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -465,7 +465,7 @@ local function perform(key, label, callback)
         state.busy = false
         if ok and success then
             state.failures[key] = nil
-            state.nextAction = os.clock() + 1
+            state.nextAction = os.clock() + (key=="chest/batch" and 0 or 1)
             state.status = label
         else
             local attempts = (failure and failure.attempts or 0) + 1
@@ -716,14 +716,15 @@ local function collectChest(root)
         local model,id=entry.model,entry.id
         if not eligible(model,id) then return false end
         player.Character:PivotTo(CFrame.new(model:GetPivot().Position + Vector3.new(0,3,5)))
-        task.wait(0.3)
+        task.wait(0.15)
         if cancelled() or not eligible(model,id) then return false end
         Network.OpenChest:FireServer(id)
         local deadline=os.clock()+4
         repeat
-            task.wait(0.15)
+            task.wait(0.05)
             if cancelled() then return false end
             if not model:IsDescendantOf(workspace) or not Chest.mayClaim(model:GetAttribute(Chest.ATTRIBUTE),player.UserId) then
+                state.lastChestAt=os.clock()
                 claimed[id]=true
                 state.failures["chest/"..id]=nil
                 return true
@@ -893,9 +894,10 @@ end
 local function completeRun(now)
     local snapshot = state.result
     if not snapshot or snapshot.status == "ongoing" then return false end
-    if now - state.finishedAt < 6 then
+    local remainingSettle = Cycle.settleRemaining(state,now)
+    if remainingSettle > 0 then
         state.status = "Settling raid rewards"
-        state.detail = string.format("Result: %s · confirming drops in %ds", snapshot.status, math.ceil(6 - (now - state.finishedAt)))
+        state.detail = string.format("Result: %s · confirming drops in %ds", snapshot.status, math.ceil(remainingSettle))
         return true
     end
     if not state.settled[snapshot.runId] then
@@ -916,7 +918,10 @@ local function completeRun(now)
         state.settled[snapshot.runId] = true
         checkpoint(true)
     end
-    if config.WebhookURL~="" and (delivery.busy or #delivery.queue>0) and now<(state.reportWaitUntil or 0) then
+    local function waitingForReport()
+        return config.WebhookURL~="" and (delivery.busy or #delivery.queue>0) and now<(state.reportWaitUntil or 0)
+    end
+    if config.OneRaidFarmTest and waitingForReport() then
         state.status="Sending raid results and icons"
         return true
     end
@@ -994,6 +999,11 @@ local function completeRun(now)
         state.status = "One raid test · returning to the world"
     else
         state.status = capRemaining > 0 and "Raid win cap reached · returning to the world" or "Returning to the world to select a raid"
+    end
+    -- In-place retries keep the delivery worker alive. Only wait before leaving.
+    if waitingForReport() then
+        state.status="Sending raid results and icons"
+        return true
     end
     if now >= (state.nextReturn or 0) then
         checkpoint(true)
@@ -1296,7 +1306,8 @@ task.spawn(function()
             end
             nextOverlay = now + 1
         end
-        task.wait(0.35)
+        local finishing = state.finishedAt and now-state.finishedAt<10
+        task.wait(finishing and 0.1 or 0.35)
     end
 end)
 return state

@@ -14,8 +14,9 @@ function Batch.run(first, findNext, claim, useKeys, clock, pause, cancelled)
         repeat
             if cancelled() then return false,"Cancelled" end
             current=findNext(tried)
-            if current or clock()>=deadline then break end
-            pause(0.1)
+            local remaining=deadline-clock()
+            if current or remaining<=0 then break end
+            pause(math.min(0.05,remaining))
         until false
     end
     return true

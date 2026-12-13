@@ -100,7 +100,14 @@ function Cycle.prepareRetry(state,balances,now)
     state.nextRetryConfirmationAt=nil
 end
 
+function Cycle.settleRemaining(state,now)
+    local ready = state.finishedAt + 2
+    if state.lastChestAt then ready = math.max(ready,state.lastChestAt+0.6) end
+    return math.max(0,ready-now)
+end
+
 function Cycle.reset(state,balances)
+    state.lastChestAt=nil
     state.baseline=state.pendingRetryBaseline or (type(balances)=="table" and table.clone(balances) or nil)
     state.pendingRetryBaseline=nil
     state.result,state.resultRun,state.finishedAt,state.activeRunId=nil,nil,nil,nil

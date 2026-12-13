@@ -1,5 +1,9 @@
 # Nightfall Runner
 
+## 0.9.12 · December 12, 2026
+
+Chest claims wait 0.15 seconds after movement and check confirmation every 0.05 seconds. Key checks run every 0.05 seconds for up to 0.6 seconds. Results settle for two seconds from the finish and at least 0.6 seconds from the last confirmed chest. These timers overlap. In-place retries can proceed while webhooks send. Server cooldowns still apply.
+
 ## 0.9.11 · December 12, 2026
 
 AutoRetry uses the same eligibility checks as lobby selection. With Holiday capped, Curse City can retry directly even when Holiday is listed first. When Holiday refills and qualifies again, the runner can switch back after the current run.

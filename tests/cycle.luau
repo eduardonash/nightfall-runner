@@ -98,3 +98,13 @@ assert(Cycle.matchesPriority(ranked,"christmas",function() error("unexpected ran
 ranked.AutoRetry=false
 assert(Cycle.action(ranked,"victory")=="lobby")
 print("Ranked raid retry tests passed")
+
+local finish={finishedAt=10}
+assert(Cycle.settleRemaining(finish,10)==2)
+finish.lastChestAt=11
+assert(Cycle.settleRemaining(finish,12)==0)
+finish.lastChestAt=13
+assert(Cycle.settleRemaining(finish,13.4)>0 and Cycle.settleRemaining(finish,13.6)==0)
+Cycle.reset(finish,{})
+assert(finish.lastChestAt==nil)
+print("Overlapping settlement and late chest grace passed")
