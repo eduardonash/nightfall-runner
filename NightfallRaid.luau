@@ -591,8 +591,7 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
         return box
     end
     local refill=card(background,"Refills",0,0,240,90)
-    refill.AnchorPoint=Vector2.new(1,0)
-    refill.Position=UDim2.new(1,-20,0,184)
+    refill.Position=UDim2.fromOffset(20,54)
     local refillScale=Instance.new("UIScale")
     refillScale.Parent=refill
     label(refill,"Activity","RAID",10,6,62,18,11,colors.muted)
@@ -615,13 +614,19 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
         local camera = workspace.CurrentCamera
         if camera then
             local viewport = camera.ViewportSize
-            local portrait=viewport.X<650 and viewport.Y>viewport.X
-            local top=portrait and 284 or 0
-            local width=portrait and viewport.X or viewport.X-280
-            scale.Scale=math.max(0.1,math.min(1.1,(width-16)/680,(viewport.Y-top-32)/530))
-            local center=math.min(viewport.X/2,width-340*scale.Scale-8)
+            local stacked=viewport.X<540
+            refill.Position=UDim2.fromOffset(20,stacked and 182 or 54)
+            refillScale.Scale=math.clamp((viewport.X-40)/240,0.65,1)
+            local top=stacked and 280 or 0
+            local width=stacked and viewport.X or viewport.X-280
+            local fit=math.min(1.1,(width-16)/680)
+            local center=math.min(viewport.X/2,width-340*fit-8)
+            if not stacked and center-340*fit<268 and viewport.Y/2-265*fit<152 then
+                top=152
+            end
+            scale.Scale=math.max(0.1,math.min(fit,(viewport.Y-top-24)/530))
+            center=math.min(viewport.X/2,width-340*scale.Scale-8)
             body.Position=UDim2.fromOffset(center,(viewport.Y+top)/2)
-            refillScale.Scale=math.clamp((viewport.Y-188)/90,0.65,1)
         end
     end
     resize()
@@ -1764,7 +1769,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = isTouch and not inputService.MouseEnabled
-local state = { version="0.9.16", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.17", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
