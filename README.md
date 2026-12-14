@@ -1,5 +1,9 @@
 # Nightfall Runner
 
+## 0.9.16 · December 13, 2026
+
+The top-right panel on the black-screen overlay shows regular and Holiday wins left and the time until each refill in HH:MM:SS. Both countdowns use the game server clock, even with wins remaining. The center shows raid clears, clears per hour across the whole session and current run time. The entry cooldown remains separate from the refill countdowns.
+
 ## 0.9.15 · December 13, 2026
 
 Attack orders now have a one-second minimum interval, down from two seconds. Teleport distances, target selection and checks for an already engaged group are unchanged.

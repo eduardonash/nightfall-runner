@@ -50,7 +50,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = isTouch and not inputService.MouseEnabled
-local state = { version="0.9.15", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.16", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -1322,13 +1322,18 @@ task.spawn(function()
         end
         if overlay and now >= nextOverlay then
             local ok,message=pcall(function()
-                if overlay:isVisible() then overlay:update(state,session,Session.duration(now-session.startedAt)) end
+                if overlay:isVisible() then
+                    local serverNow=workspace:GetServerTimeNow()
+                    state.regularRefill=Cycle.refillStats(Raid,read("RaidAllowance"),serverNow)
+                    state.holidayRefill=Cycle.refillStats(Raid,eventAllowance(),serverNow,"christmas")
+                    overlay:update(state,session,Session.duration(now-session.startedAt))
+                end
             end)
             if not ok then
                 discardOverlay(message)
                 checkpoint(true)
             end
-            nextOverlay = now + 1
+            nextOverlay = now + 1 - workspace:GetServerTimeNow()%1
         end
         local finishing = state.finishedAt and now-state.finishedAt<10
         task.wait(finishing and 0.1 or 0.35)

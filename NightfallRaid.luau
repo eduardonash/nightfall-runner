@@ -526,6 +526,14 @@ function Overlay.rewardLayout(baseId, farming, rewards)
     return order
 end
 
+function Overlay.refillText(info)
+    if not info then return "--","--:--:--" end
+    local wins=string.format("%s/%s",tostring(info.left or "--"),tostring(info.cap))
+    local t=info.seconds
+    if not t then return wins,"--:--:--" end
+    return wins,string.format("%02d:%02d:%02d",t//3600,t//60%60,t%60)
+end
+
 function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
     local destroyed=false
     local function set(object,property,value)
@@ -573,11 +581,47 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
     body.Position = UDim2.fromScale(0.5, 0.5)
     local scale = Instance.new("UIScale")
     scale.Parent = body
+    local function card(parent,name,x,y,w,h)
+        local box=frame(parent,name,x,y,w,h)
+        box.BackgroundTransparency=0
+        box.BackgroundColor3=Color3.fromRGB(18,21,28)
+        local corner=Instance.new("UICorner")
+        corner.CornerRadius=UDim.new(0,9)
+        corner.Parent=box
+        return box
+    end
+    local refill=card(background,"Refills",0,0,240,90)
+    refill.AnchorPoint=Vector2.new(1,0)
+    refill.Position=UDim2.new(1,-20,0,184)
+    local refillScale=Instance.new("UIScale")
+    refillScale.Parent=refill
+    label(refill,"Activity","RAID",10,6,62,18,11,colors.muted)
+    label(refill,"Entries","WINS LEFT",74,6,66,18,11,colors.muted)
+    label(refill,"Countdown","REFILL IN",144,6,86,18,11,colors.muted)
+    local function refillRow(name,y,color)
+        label(refill,name,name,10,y,62,24,14,color)
+        local wins=label(refill,name.."Wins","--",74,y,66,24,15,colors.white)
+        local timer=label(refill,name.."Timer","--:--:--",144,y,86,24,16,color)
+        timer.Font=Enum.Font.Code
+        return function(info)
+            local count,time=Overlay.refillText(info)
+            set(wins,"Text",count)
+            set(timer,"Text",time)
+        end
+    end
+    local regular=refillRow("Regular",28,colors.cyan)
+    local holiday=refillRow("Holiday",56,colors.gold)
     local function resize()
         local camera = workspace.CurrentCamera
         if camera then
             local viewport = camera.ViewportSize
-            scale.Scale = math.max(0.1, math.min(1.1, (viewport.X - 32) / 680, (viewport.Y - 130) / 520))
+            local portrait=viewport.X<650 and viewport.Y>viewport.X
+            local top=portrait and 284 or 0
+            local width=portrait and viewport.X or viewport.X-280
+            scale.Scale=math.max(0.1,math.min(1.1,(width-16)/680,(viewport.Y-top-32)/530))
+            local center=math.min(viewport.X/2,width-340*scale.Scale-8)
+            body.Position=UDim2.fromOffset(center,(viewport.Y+top)/2)
+            refillScale.Scale=math.clamp((viewport.Y-188)/90,0.65,1)
         end
     end
     resize()
@@ -588,7 +632,14 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
     local raid = label(body, "Raid", "Choosing raid", 0, 48, 680, 30, 23, colors.white)
     local status = label(body, "Status", "Initializing", 0, 98, 680, 48, 24, colors.green)
     local progress = label(body, "Progress", "", 0, 158, 680, 28, 20, colors.purple)
-    local completed = label(body, "Completed", "✓  Raids completed 0", 0, 216, 680, 32, 23, colors.green)
+    local function metric(name,title,x,color)
+        local tile=card(body,name,x,198,166,60)
+        label(tile,"Title",title,0,5,166,18,13,colors.muted)
+        return label(tile,"Value","--",0,23,166,31,22,color)
+    end
+    local completed=metric("Completed","RAIDS CLEARED",83,colors.green)
+    local pace=metric("Pace","CLEARS / HOUR",257,colors.cyan)
+    local runTime=metric("RunTime","CURRENT RUN",431,colors.white)
     local rewardHeading = label(body, "RewardHeading", "Raid rewards · approximate gains/hour", 0, 266, 680, 26, 18, colors.muted)
 
     local scroll = Instance.new("ScrollingFrame")
@@ -778,18 +829,24 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
             set(status,"Text","ϟ  " .. state.status)
             local lower = state.status:lower()
             set(status,"TextColor3",lower:match("error") and colors.red or lower:match("waiting") and colors.orange or colors.green)
-            local current = state.progress or {}
-            local progressText=string.format("Stage %d/%d", current.stageIndex or 0, current.stagesTotal or 0)
-            if current.arena then
-                progressText ..= string.format("  ·  Arena %s/%s", tostring(current.arena), tostring(current.maximum or "?"))
+            regular(state.regularRefill)
+            holiday(state.holidayRefill)
+            local current=state.progress
+            local progressText=state.raidCapDisplay or ""
+            if current then
+                local parts={}
+                if (current.stagesTotal or 0)>0 and (current.stageIndex or 0)>0 then
+                    table.insert(parts,string.format("Stage %d/%d",current.stageIndex,current.stagesTotal))
+                end
+                if current.arena then table.insert(parts,"Arena "..current.arena.."/"..tostring(current.maximum or "?")) end
+                if current.enemies then table.insert(parts,"Enemies left "..current.enemies) end
+                progressText=table.concat(parts,"   \u{00B7}   ")
             end
-            progressText ..= "  ·  Enemies left: " .. tostring(current.enemies or 0)
-            set(progress,"Text",state.raidCapDisplay or progressText)
-            local completedText = "✓  Raids completed " .. amount(session.completed)
-            if type(state.raidWinsLeft) == "number" and type(state.raidWinCap) == "number" then
-                completedText ..= string.format("  ·  Wins left %d/%d", state.raidWinsLeft, state.raidWinCap)
-            end
-            set(completed,"Text",completedText)
+            set(progress,"Text",progressText)
+            local seconds=os.clock()-session.startedAt
+            set(completed,"Text",amount(session.completed))
+            set(pace,"Text",seconds>0 and string.format("%.1f",session.completed*3600/seconds) or "--")
+            set(runTime,"Text",current and current.runTime or "--:--:--")
             set(runtime,"Text","Session " .. elapsed)
             local farming = state.farmingWhileCapped and session.farmRewards
             local order = Overlay.rewardLayout(state.raidBaseId, farming, session.rewards)
@@ -1125,6 +1182,22 @@ function Cycle.allowanceLeft(raid, allowance, now, base)
     if type(raid.allowanceLeft) == "function" and type(allowance) == "table" then
         return raid.allowanceLeft(allowance, math.floor(now))
     end
+end
+
+-- Refill time is independent of whether the player can enter right now.
+function Cycle.refillStats(raid, allowance, now, base)
+    now=math.floor(now)
+    local cap=raid.allowanceWins and raid.allowanceWins(base) or (not base and raid.ALLOWANCE_WINS or nil)
+    if not cap then return nil end
+    local seconds
+    if type(raid.allowanceRefillIn)=="function" then
+        local ok,value=pcall(raid.allowanceRefillIn,base,now)
+        if ok and type(value)=="number" then seconds=math.max(0,math.ceil(value)) end
+    elseif not base and (raid.ALLOWANCE_PERIOD_SECONDS or 0)>0 then
+        local period=raid.ALLOWANCE_PERIOD_SECONDS
+        seconds=period-now%period
+    end
+    return {left=Cycle.allowanceLeft(raid,allowance,now,base),cap=cap,seconds=seconds}
 end
 
 function Cycle.allowanceWait(raid, allowance, now, base)
@@ -1691,7 +1764,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = isTouch and not inputService.MouseEnabled
-local state = { version="0.9.15", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.16", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -2963,13 +3036,18 @@ task.spawn(function()
         end
         if overlay and now >= nextOverlay then
             local ok,message=pcall(function()
-                if overlay:isVisible() then overlay:update(state,session,Session.duration(now-session.startedAt)) end
+                if overlay:isVisible() then
+                    local serverNow=workspace:GetServerTimeNow()
+                    state.regularRefill=Cycle.refillStats(Raid,read("RaidAllowance"),serverNow)
+                    state.holidayRefill=Cycle.refillStats(Raid,eventAllowance(),serverNow,"christmas")
+                    overlay:update(state,session,Session.duration(now-session.startedAt))
+                end
             end)
             if not ok then
                 discardOverlay(message)
                 checkpoint(true)
             end
-            nextOverlay = now + 1
+            nextOverlay = now + 1 - workspace:GetServerTimeNow()%1
         end
         local finishing = state.finishedAt and now-state.finishedAt<10
         task.wait(finishing and 0.1 or 0.35)

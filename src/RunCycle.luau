@@ -39,6 +39,22 @@ function Cycle.allowanceLeft(raid, allowance, now, base)
     end
 end
 
+-- Refill time is independent of whether the player can enter right now.
+function Cycle.refillStats(raid, allowance, now, base)
+    now=math.floor(now)
+    local cap=raid.allowanceWins and raid.allowanceWins(base) or (not base and raid.ALLOWANCE_WINS or nil)
+    if not cap then return nil end
+    local seconds
+    if type(raid.allowanceRefillIn)=="function" then
+        local ok,value=pcall(raid.allowanceRefillIn,base,now)
+        if ok and type(value)=="number" then seconds=math.max(0,math.ceil(value)) end
+    elseif not base and (raid.ALLOWANCE_PERIOD_SECONDS or 0)>0 then
+        local period=raid.ALLOWANCE_PERIOD_SECONDS
+        seconds=period-now%period
+    end
+    return {left=Cycle.allowanceLeft(raid,allowance,now,base),cap=cap,seconds=seconds}
+end
+
 function Cycle.allowanceWait(raid, allowance, now, base)
     if raid.allowanceWins and raid.allowanceWait then
         local seconds=raid.allowanceWait(base,allowance,math.floor(now))
