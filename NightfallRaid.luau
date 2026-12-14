@@ -1691,7 +1691,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = isTouch and not inputService.MouseEnabled
-local state = { version="0.9.14", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.15", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -2490,7 +2490,7 @@ local function fight(root, farmWorld)
         local serverPack = Replicator:get_server_entity(best.pack)
         if serverPack then
             Network.EngagePack:FireServer(serverPack)
-            state.nextOrder = os.clock() + 2
+            state.nextOrder = os.clock() + 1
             note(boss and "Attacking the boss" or "Engaging an enemy group")
         end
     end

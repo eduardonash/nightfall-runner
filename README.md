@@ -1,5 +1,9 @@
 # Nightfall Runner
 
+## 0.9.15 · December 13, 2026
+
+Attack orders now have a one-second minimum interval, down from two seconds. Teleport distances, target selection and checks for an already engaged group are unchanged.
+
 ## 0.9.14 · December 13, 2026
 
 `PreserveKeysForHoliday` defaults to true, including for older loaders. Regular raids still open free chests and keep any keys they award. The runner skips the extra key wait on regular raids and only checks merchant key purchases after selecting Holiday. Set `PreserveKeysForHoliday = false` to allow keys in all raids. `UseChestKeys = false` disables key use and purchases everywhere.
