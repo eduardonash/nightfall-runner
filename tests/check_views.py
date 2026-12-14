@@ -5,10 +5,10 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parent.parent
-runner = (root / 'src/Runner.luau').read_text(encoding='utf-8')
-overlay = (root / 'src/Overlay.luau').read_text(encoding='utf-8')
-view = runner[runner.index('local function discardOverlay'):runner.index('local privateServerLink = embedded.PrivateServerLink()')]
-refresh = runner[runner.index('        if overlay and now >= nextOverlay then'):runner.index('        task.wait(0.35)')]
+runner = (root / 'src/Runner.luau').read_text(encoding='utf-8',errors='replace')
+overlay = (root / 'src/Overlay.luau').read_text(encoding='utf-8',errors='replace')
+view = runner[runner.index('local function discardOverlay'):runner.index('local overlayOK,createdOverlay')]
+refresh = runner[runner.index('        if overlay and now >= nextOverlay then'):runner.index('        local finishing =')]
 source = r'''
 local function setup(safe,view)
  local mobileSafe=safe
@@ -19,6 +19,9 @@ local function setup(safe,view)
  local RunService={Set3dRenderingEnabled=function(_,enabled)table.insert(calls,enabled)end}
  local checkpoint=function()end
  local note=function()end
+ local workspace={GetServerTimeNow=function()return 1 end}
+ local Cycle={refillStats=function()return {}end}
+ local read,eventAllowance=function()end,function()end
  local now,nextOverlay=1,0
  local session={startedAt=0}
  local Session={duration=function()return '00:00:01'end}
@@ -85,6 +88,7 @@ local Vector2={new=function(x,y)return {X=x,Y=y}end}
 local Enum={ZIndexBehavior={Sibling='sibling'},Font={GothamMedium='font'},TextXAlignment={Center='center',Left='left',Right='right'},
  AutomaticSize={Y='y'},ScaleType={Fit='fit'},TextTruncate={AtEnd='at-end'},SortOrder={LayoutOrder='layout'}}
 local workspace={CurrentCamera={ViewportSize={X=700,Y=550},GetPropertyChangedSignal=function()return signal()end}}
+local os={clock=function()return 60 end}
 local Overlay=(function()
 __OVERLAY__
 end)()
@@ -93,20 +97,22 @@ local gui=Overlay.new({WaitForChild=function()return {}end},function()end,{},fun
  ratesCalls+=1
  return {['item/gold']=3600}
 end)
+assert(gui.teamsButton==named.OpenTeams and named.OpenTeams.Position[4]==102)
 local summary={status='Clearing raid enemies',webhookStatus='',progress={stageIndex=1,stagesTotal=3,enemies=4}}
 local session={startedAt=0,completed=1,rewards={['item/gold']=100}}
 gui:update(summary,session,'00:00:01')
 local beforeWrites,beforeInstances=writes,instances
 gui:update(summary,session,'00:00:01')
 assert(writes==beforeWrites and instances==beforeInstances,'Unchanged summaries must not rewrite or recreate UI elements')
-summary.raidWinsLeft, summary.raidWinCap = 0, 15
+summary.progress=nil
+summary.regularRefill={left=0,cap=15,seconds=754}
 summary.raidCapDisplay = 'Raid allowance refills in 00:12:34'
 gui:update(summary,session,'00:00:01')
-assert(named.Completed.Text:find('Wins left 0/15',1,true))
+assert(named.RegularWins.Text=='0/15')
 assert(named.Progress.Text == summary.raidCapDisplay)
-summary.raidWinsLeft, summary.raidCapDisplay = 15, nil
+summary.regularRefill.left, summary.raidCapDisplay = 15, nil
 gui:update(summary,session,'00:00:01')
-assert(named.Completed.Text:find('Wins left 15/15',1,true))
+assert(named.RegularWins.Text=='15/15')
 gui:setView(false,true,false,false)
 beforeWrites=writes
 local beforeRates=ratesCalls

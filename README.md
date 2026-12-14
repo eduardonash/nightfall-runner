@@ -1,5 +1,9 @@
 # Nightfall Runner
 
+## 0.9.18 · December 13, 2026
+
+The game handles server selection when returning from raids. The runner no longer stores or opens invites. Teams sits directly below the game view toggle.
+
 ## 0.9.17 · December 13, 2026
 
 Regular and Holiday refill countdowns now sit at the top left. Controls stay on the right. On narrow screens the timers sit below the controls to avoid overlap.
@@ -72,7 +76,7 @@ Use `BlackScreenOverlay` for both the black statistics screen and desktop GPU sa
 
 ## 0.9.1 · December 12, 2026
 
-Open **Teams** directly below **Private server link** in the upper-right control stack. The small panel works with the game visible or hidden. Opening it pauses new overworld departures while you edit. An active raid continues.
+Open **Teams** directly below the game view toggle in the upper-right control stack. The small panel works with the game visible or hidden. Opening it pauses new overworld departures while you edit. An active raid continues.
 
 1. Choose one of five slots and enter a name. A dot marks a saved slot.
 2. Search and tap champions to add or remove them, or choose **Use equipped** to copy your current lineup. Selected numbers show the lineup order. The last five characters of each ID help distinguish duplicates.
@@ -91,7 +95,7 @@ The overlay passed 86,400 simulated updates with no additional UI instances afte
 
 Raid targeting checks each eligible group member and prioritizes Evil Santa, other bosses, then enemies marked as ranged. Live enemy classifications and separate Holiday event entry remain unverified.
 
-With `FarmWhileCapped` enabled, the runner also farms during a reported raid cooldown. It carries the result timer back to the overworld and waits for both the cooldown and win allowance before resuming. Only an exhausted allowance triggers the private server rejoin option. The overlay distinguishes a cooldown from an hourly refill.
+With `FarmWhileCapped` enabled, the runner also farms during a reported raid cooldown. The overlay distinguishes a cooldown from an hourly refill.
 
 A standalone Anime Champions X raid runner with its own team editor and overlay.
 
@@ -158,13 +162,7 @@ On desktop, `FPSCap` defaults to 0. Set a positive integer up to 1000, or use 0 
 
 ## Runtime
 
-Open **Private server link** in the overlay to save a Roblox `/share?code=…` or `/games/…?privateServerLinkCode=…` invite locally for the current account. **Copy join link** copies the invite for opening in your browser through Roblox's join flow. Save an empty field to clear the stored invite.
-
-With a full `privateServerLinkCode` invite saved, turn on **Stay in private server** in that panel. The normal runner requests a private server join once per refill window after the hourly raid allowance runs out and the runner is back in the overworld. The setting persists on this device. The runner waits or farms according to `FarmWhileCapped` until it can enter raids again.
-
-Use [one-raid-farm-test.luau](one-raid-farm-test.luau) to test a private server return after one raid. Save a full game invite with `privateServerLinkCode` in the overlay to start. After a win or loss, the test lets rewards settle and launches the saved invite directly from the raid results screen. If the client rejects the launch, the test shows the error and stays at the results screen. After the runner resumes in the overworld, it farms regular mobs. With `FarmWhileCapped = "Current"`, it uses your current world or the first unlocked world outside Champion City when needed.
-
-To test automatic rejoin, save a full Roblox game invite URL with `privateServerLinkCode` in the overlay and run [one-raid-private-server-test.luau](one-raid-private-server-test.luau). After one raid it returns to the overworld, pauses, and uses `LaunchExperience` to request one private server join from Luau. The overlay shows an error if the client rejects the call. `/share?code=…` links can still be saved and copied, but they do not contain the place ID and link code needed for the direct call. Running the normal loader starts a regular session again.
+Use [one-raid-farm-test.luau](one-raid-farm-test.luau) to return through the normal lobby after one raid and farm mobs without starting another raid.
 
 `AbilitiesOnGuardBreak = true` requires `AutoAbilities = true` and waits until an enemy in the engaged target group has broken guard. It applies to regular enemies and bosses. Enemies without shields do not trigger abilities in this mode. Set it to `false` to use ready abilities normally.
 

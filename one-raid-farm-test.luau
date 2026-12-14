@@ -1,4 +1,4 @@
--- Save a full game invite with privateServerLinkCode in the overlay before starting.
+-- Farm after one raid using the normal lobby return.
 getgenv().Config = {
     Enabled = true,
     OneRaidFarmTest = true,

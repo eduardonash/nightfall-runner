@@ -7,7 +7,7 @@ foreach ($moduleName in @('TeamStore','TeamPanel','ChestBatch')) {
     $parts.Add([IO.File]::ReadAllText((Join-Path $PSScriptRoot "src/$moduleName.luau")))
     $parts.Add('end')
 }
-foreach ($moduleName in @('Session', 'Overlay', 'Delivery', 'CardChoice', 'SendJournal', 'RunCycle', 'Performance', 'RetryConfirm', 'AbilityGuard', 'IdleMonitor', 'PrivateServerLink', 'LiveLineup')) {
+foreach ($moduleName in @('Session', 'Overlay', 'Delivery', 'CardChoice', 'SendJournal', 'RunCycle', 'Performance', 'RetryConfirm', 'AbilityGuard', 'IdleMonitor', 'LiveLineup')) {
     $parts.Add("embedded.$moduleName = function()")
     $parts.Add([IO.File]::ReadAllText((Join-Path $PSScriptRoot "src/$moduleName.luau")))
     $parts.Add('end')

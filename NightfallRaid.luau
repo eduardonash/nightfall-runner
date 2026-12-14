@@ -534,7 +534,7 @@ function Overlay.refillText(info)
     return wins,string.format("%02d:%02d:%02d",t//3600,t//60%60,t%60)
 end
 
-function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
+function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
     local destroyed=false
     local function set(object,property,value)
         if object[property]~=value then object[property]=value end
@@ -615,9 +615,9 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
         if camera then
             local viewport = camera.ViewportSize
             local stacked=viewport.X<540
-            refill.Position=UDim2.fromOffset(20,stacked and 182 or 54)
+            refill.Position=UDim2.fromOffset(20,stacked and 142 or 54)
             refillScale.Scale=math.clamp((viewport.X-40)/240,0.65,1)
-            local top=stacked and 280 or 0
+            local top=stacked and 240 or 0
             local width=stacked and viewport.X or viewport.X-280
             local fit=math.min(1.1,(width-16)/680)
             local center=math.min(viewport.X/2,width-340*fit-8)
@@ -741,86 +741,22 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor, invite)
     corner.CornerRadius = UDim.new(0, 8)
     corner.Parent = button
     local connection = button.Activated:Connect(toggle)
-    local showPrivateServerLink, teamsButton
-    if invite then
-        local function inviteButton(parent, name, text, x, y, width)
-            local control = Instance.new("TextButton")
-            control.Name = name
-            control.Position = UDim2.fromOffset(x, y)
-            control.Size = UDim2.fromOffset(width, 32)
-            control.BackgroundColor3 = Color3.fromRGB(28, 31, 38)
-            control.TextColor3 = colors.white
-            control.Font = Enum.Font.GothamMedium
-            control.TextSize = 14
-            control.Text = text
-            control.Parent = parent
-            return control
-        end
-
-        local function stackButton(name, text, y)
-            local control = inviteButton(gui, name, text, 0, y, 240)
-            control.AnchorPoint = Vector2.new(1, 0)
-            control.Position = UDim2.new(1, -20, 0, y)
-            return control
-        end
-        local open = stackButton("PrivateServer", "Private server link", 102)
-        teamsButton = stackButton("OpenTeams", "Teams", 142)
-        teamsButton.Visible = false
-        local panel = frame(gui, "PrivateServerPanel", 0, 0, 0, 0)
-        panel.AnchorPoint = Vector2.new(1, 0)
-        panel.Position = UDim2.new(1, -20, 0, 182)
-        panel.Size = UDim2.new(1, -40, 0, 174)
-        panel.BackgroundTransparency = 0
-        panel.BackgroundColor3 = Color3.fromRGB(16, 19, 24)
-        panel.Visible = false
-        local bounds = Instance.new("UISizeConstraint")
-        bounds.MaxSize = Vector2.new(360, 174)
-        bounds.Parent = panel
-
-        local initialLink, initialMessage = invite.load()
-        local input = Instance.new("TextBox")
-        input.Name = "InviteLink"
-        input.Position = UDim2.fromOffset(10, 10)
-        input.Size = UDim2.new(1, -20, 0, 36)
-        input.BackgroundColor3 = Color3.fromRGB(28, 31, 38)
-        input.TextColor3 = colors.white
-        input.TextXAlignment = Enum.TextXAlignment.Left
-        input.TextSize = 14
-        input.ClearTextOnFocus = false
-        input.PlaceholderText = "Paste a Roblox private server invite"
-        input.Text = initialLink
-        input.Parent = panel
-        local save = inviteButton(panel, "SaveInvite", "Save link", 10, 54, 100)
-        local copy = inviteButton(panel, "CopyInvite", "Copy join link", 118, 54, 130)
-        local stay = inviteButton(panel, "StayInPrivateServer", "", 10, 94, 238)
-        local function refreshStay()
-            stay.Text = "Stay in private server: " .. (invite.stayEnabled() and "On" or "Off")
-        end
-        refreshStay()
-        local message = label(panel, "InviteStatus", initialMessage, 10, 131, 0, 38, 13, colors.muted)
-        message.Size = UDim2.new(1, -20, 0, 38)
-        showPrivateServerLink = function(_, text)
-            panel.Visible = true
-            message.Text = text
-        end
-        open.Activated:Connect(function() panel.Visible = not panel.Visible end)
-        save.Activated:Connect(function()
-            local link, statusText = invite.save(input.Text)
-            if link then input.Text = link end
-            message.Text = statusText
-        end)
-        copy.Activated:Connect(function() message.Text = invite.copy(input.Text) end)
-        stay.Activated:Connect(function()
-            local _, statusText = invite.setStayEnabled(not invite.stayEnabled())
-            refreshStay()
-            message.Text = statusText
-        end)
-    end
+    local teamsButton = Instance.new("TextButton")
+    teamsButton.Name = "OpenTeams"
+    teamsButton.Text = "Teams"
+    teamsButton.AnchorPoint = Vector2.new(1, 0)
+    teamsButton.Position = UDim2.new(1, -20, 0, 102)
+    teamsButton.Size = UDim2.fromOffset(240, 32)
+    teamsButton.BackgroundColor3 = button.BackgroundColor3
+    teamsButton.TextColor3 = colors.white
+    teamsButton.Font = button.Font
+    teamsButton.TextSize = 14
+    teamsButton.Visible = false
+    teamsButton.Parent = gui
     gui.Parent = player:WaitForChild("PlayerGui")
 
     return {
         teamsButton = teamsButton,
-        showPrivateServerLink = showPrivateServerLink,
         isVisible = function()
             return not destroyed and gui.Parent~=nil and gui.Enabled and background.Visible
         end,
@@ -1247,7 +1183,7 @@ function Cycle.matchesPriority(config,id,selectRaid)
 end
 
 function Cycle.action(config, status)
-    if config.OneRaidPrivateServerTest or config.OneRaidFarmTest then return "lobby" end
+    if config.OneRaidFarmTest then return "lobby" end
     if not config.AutoRetry or (status ~= "victory" and config.RaidTier == "Auto") then return "lobby" end
     return "retry"
 end
@@ -1598,51 +1534,6 @@ end
 return IdleMonitor
 
 end
-embedded.PrivateServerLink = function()
-local PrivateServerLink = {}
-
-function PrivateServerLink.normalize(input)
-    if type(input) ~= "string" then return nil end
-    local url = input:match("^%s*(.-)%s*$")
-    if #url > 2048 or url:find("[%s%c\\]") then return nil end
-    url = url:gsub("^https?://", "")
-    local host, path, query = url:match("^([^/]+)(/[^?#]*)%?([^#]+)")
-    if not host then return nil end
-    host = host:lower()
-    if host ~= "roblox.com" and host ~= "www.roblox.com" then return nil end
-
-    local fields = {}
-    for key, value in query:gmatch("([^&=]+)=([^&]*)") do
-        if fields[key] ~= nil then return nil end
-        fields[key] = value
-    end
-    if path == "/share" then
-        local code = fields.code
-        if code and code:match("^[%w_%-]+$") and (not fields.type or fields.type == "Server") then
-            return "https://www.roblox.com/share?code=" .. code .. "&type=Server"
-        end
-    elseif path:match("^/games/%d+$") or path:match("^/games/%d+/") then
-        local place = path:match("^/games/(%d+)")
-        local code = fields.privateServerLinkCode
-        if code and code:match("^[%w_%-]+$") then
-            return "https://www.roblox.com/games/" .. place .. "?privateServerLinkCode=" .. code
-        end
-    end
-    return nil
-end
-
-function PrivateServerLink.launchParams(link)
-    local normalized = PrivateServerLink.normalize(link)
-    if not normalized then return nil end
-    local placeId, linkCode = normalized:match("^https://www%.roblox%.com/games/(%d+)%?privateServerLinkCode=([%w_%-]+)$")
-    local place = tonumber(placeId)
-    if not place or place < 1 or place > 9007199254740991 then return nil end
-    return { placeId = place, linkCode = linkCode }
-end
-
-return PrivateServerLink
-
-end
 embedded.LiveLineup = function()
 local Lineup={}
 function Lineup.same(a,b)
@@ -1730,7 +1621,7 @@ local defaults = {
     StartPaused = false,
     RaidTeamSlot = 0, ChestTeamSlot = 0,
     Enabled = true, PreferHoliday = supplied.RaidPriority == nil, RaidPriority = {}, TargetRaid = "Auto", RaidTier = "Auto", FarmWhileCapped = "Off",
-    AutoRetry = true, OneRaidPrivateServerTest = false, OneRaidFarmTest = false,
+    AutoRetry = true, OneRaidFarmTest = false,
     BoostFPS = true, FPSCap = 0,
     AutoAbilities = true,
     AbilitiesOnGuardBreak = false,
@@ -1764,12 +1655,12 @@ for key, fallback in pairs(defaults) do
     end
     config[key] = value
 end
-local oneRaidTest = config.OneRaidPrivateServerTest or config.OneRaidFarmTest
+local oneRaidTest = config.OneRaidFarmTest
 if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by a new runner") end
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = isTouch and not inputService.MouseEnabled
-local state = { version="0.9.17", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.18", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -1881,7 +1772,6 @@ if saved then
     state.nextRaidAt, state.cooldownRunId = saved.nextRaidAt, saved.cooldownRunId
     state.pendingRaidStart = saved.pendingRaidStart
     state.oneRaidEntered = saved.oneRaidEntered == true
-    state.privateServerPrompted = saved.privateServerPrompted == true
 end
 state.session = session
 checkpoint = function(active)
@@ -1895,7 +1785,6 @@ checkpoint = function(active)
         raidName=state.raidName, tier=state.tier, tierCeiling=state.tierCeiling, winStreak=state.winStreak,
         nextRaidAt=state.nextRaidAt, cooldownRunId=state.cooldownRunId, pendingRaidStart=state.pendingRaidStart,
         oneRaidEntered=state.oneRaidEntered,
-        privateServerPrompted=state.privateServerPrompted,
         delivery=delivery and delivery:checkpoint() or nil,
     }
     local ok = pcall(writefile,sessionFile,Http:JSONEncode(payload))
@@ -2012,96 +1901,7 @@ function state.setGameVisible(visible)
     if ok then note(visible and "Game view restored; raids continue" or mobileSafe and "Black screen enabled; mobile safe mode" or "Black screen and GPU saving enabled") end
     return ok
 end
-local privateServerLink = embedded.PrivateServerLink()
-local privateServerFile = "nightfall-private-server-" .. player.UserId .. ".txt"
-local privateServerSettingsFile = "nightfall-private-server-settings-" .. player.UserId .. ".json"
-local settingsRead, storedSettings = pcall(function()
-    if isfile(privateServerSettingsFile) then return Http:JSONDecode(readfile(privateServerSettingsFile)) end
-end)
-local privateServerSettings = settingsRead and type(storedSettings) == "table" and storedSettings or {}
-local function savePrivateServerSettings(enabled, attemptedRefillAt)
-    local updated = { enabled = enabled, attemptedRefillAt = attemptedRefillAt }
-    local ok = pcall(function()
-        writefile(privateServerSettingsFile, Http:JSONEncode(updated))
-    end)
-    if ok then privateServerSettings = updated end
-    return ok
-end
-local invite = {}
-function invite.load()
-    local ok, link = pcall(function()
-        if isfile(privateServerFile) then return readfile(privateServerFile) end
-        return ""
-    end)
-    if not ok then return "", "Could not read the saved link." end
-    if link == "" then return "", "" end
-    local normalized = privateServerLink.normalize(link)
-    return normalized or "", normalized and "Link saved on this device." or "The saved link is invalid."
-end
-function invite.save(input)
-    local link = input:match("^%s*$") and "" or privateServerLink.normalize(input)
-    if not link then return nil, "Enter a Roblox private server invite URL." end
-    if not pcall(writefile, privateServerFile, link) then return nil, "Could not save the link." end
-    return link, link == "" and "Saved link cleared." or "Link saved on this device."
-end
-function invite.copy(input)
-    local link = privateServerLink.normalize(input)
-    if not link then return "Enter a Roblox private server invite URL." end
-    if type(setclipboard) ~= "function" or not pcall(setclipboard, link) then
-        return "Copy the link from the field and open it in your browser."
-    end
-    return "Link copied. Open it in your browser to join."
-end
-function invite.rejoin()
-    local link = invite.load()
-    if link == "" then return "Save your private server invite first." end
-    local params = privateServerLink.launchParams(link)
-    if not params then
-        return "Automatic rejoin needs a full game invite URL with privateServerLinkCode."
-    end
-    local ok, result = pcall(function()
-        return game:GetService("ExperienceService"):LaunchExperience(params)
-    end)
-    if ok and result ~= false then return "Private server launch requested.", true end
-    if not ok then
-        local reason = tostring(result):lower()
-        if reason:find("permission", 1, true) or reason:find("identity", 1, true) or reason:find("capability", 1, true) then
-            return "This client denied access to LaunchExperience."
-        end
-    end
-    return "Roblox could not launch the saved private server invite."
-end
-function invite.stayEnabled()
-    return privateServerSettings.enabled == true
-end
-function invite.setStayEnabled(enabled)
-    if enabled then
-        local link = invite.load()
-        if not privateServerLink.launchParams(link) then
-            return false, "Save a full invite with privateServerLinkCode first."
-        end
-    end
-    if not savePrivateServerSettings(enabled, privateServerSettings.attemptedRefillAt) then
-        return false, "Could not save the private server setting."
-    end
-    return true, enabled and "Will rejoin when the raid allowance runs out." or "Automatic private server return is off."
-end
-function invite.rejoinWhenCapped(refillAt)
-    if not invite.stayEnabled() or privateServerSettings.attemptedRefillAt == refillAt or state.capRejoinRefillAt == refillAt then return end
-    state.capRejoinRefillAt = refillAt
-    local readable, privateId = pcall(function() return game.PrivateServerId end)
-    if readable and type(privateId) == "string" and privateId ~= "" then return end
-    -- Record the attempt before launching so a queued resume can't launch again for this refill.
-    if not savePrivateServerSettings(true, refillAt) then return "Could not save the private server rejoin attempt." end
-    if not checkpoint(true) then return "Could not save the raid session before rejoining." end
-    return invite.rejoin()
-end
-local function requestTestRejoin()
-    state.privateServerPrompted = true
-    if not checkpoint(true) then return "Could not save test state before rejoining." end
-    return invite.rejoin()
-end
-local overlayOK,createdOverlay=pcall(embedded.Overlay().new,player,function()state.setGameVisible(not state.gameVisible)end,config,resourceInfo,Session.rates,invite)
+local overlayOK,createdOverlay=pcall(embedded.Overlay().new,player,function()state.setGameVisible(not state.gameVisible)end,config,resourceInfo,Session.rates)
 if overlayOK then overlay=createdOverlay else state.overlayError=tostring(createdOverlay);note("Overlay unavailable; raids continue") end
 local visuals = saved and saved.visuals
 local startHidden = visuals and visuals.blackScreen == true or not visuals and config.BlackScreenOverlay
@@ -2662,20 +2462,6 @@ local function completeRun(now)
     local function waitingForReport()
         return config.WebhookURL~="" and (delivery.busy or #delivery.queue>0) and now<(state.reportWaitUntil or 0)
     end
-    if config.OneRaidFarmTest and waitingForReport() then
-        state.status="Sending raid results and icons"
-        return true
-    end
-    if config.OneRaidFarmTest then
-        -- Launch from the results screen before the normal lobby vote can send us to a public server.
-        if not state.privateServerPrompted then
-            state.privateServerRejoinStatus = requestTestRejoin()
-            note(state.privateServerRejoinStatus)
-            if overlay then overlay:showPrivateServerLink(state.privateServerRejoinStatus) end
-        end
-        state.status = state.privateServerRejoinStatus or "Private server launch already attempted."
-        return true
-    end
     local action = Cycle.action(config, snapshot.status)
     local serverNow = workspace:GetServerTimeNow()
     local id = state.raidBaseId
@@ -2765,21 +2551,9 @@ local function step(now)
     if state.farmingWhileCapped and (mode ~= "overworld" or transitioning) then
         stopRefillFarming()
     end
-    if oneRaidTest then
-        if mode == "raid" and not state.oneRaidEntered then
-            state.oneRaidEntered = true
-            checkpoint(true)
-        elseif config.OneRaidPrivateServerTest and not config.OneRaidFarmTest and mode == "overworld" and state.oneRaidEntered then
-            state.status = "One raid test finished"
-            state.detail = state.privateServerRejoinStatus or (state.privateServerPrompted and "Rejoin already attempted for this test." or "Preparing the private server rejoin request.")
-            if not state.privateServerPrompted and not transitioning then
-                state.privateServerRejoinStatus = requestTestRejoin()
-                state.detail = state.privateServerRejoinStatus
-                if overlay then overlay:showPrivateServerLink(state.detail) end
-                warn("Nightfall one raid test finished. " .. state.detail)
-            end
-            return
-        end
+    if oneRaidTest and mode=="raid" and not state.oneRaidEntered then
+        state.oneRaidEntered=true
+        checkpoint(true)
     end
     if F.peek(DataService.Status) ~= "ready" or type(items) ~= "table" then
         session:stopFarmTracking()
@@ -2910,54 +2684,18 @@ local function step(now)
         state.status="Editing teams · close Teams to resume"
         return
     end
-    if config.OneRaidFarmTest then
-        if state.oneRaidEntered then
-            if not state.privateServerPrompted then
-                local message, requested = requestTestRejoin()
-                note(message)
-                if overlay then overlay:showPrivateServerLink(message) end
-                if requested then
-                    state.status = message
-                    return
-                end
-            end
-            farmBetweenRaids(root, now, nil, items)
-            return
-        end
-        if not state.testInviteReady then
-            local link = invite.load()
-            state.testInviteReady = privateServerLink.launchParams(link) ~= nil
-            if not state.testInviteReady then
-                state.status = "One raid test · waiting for a private server invite"
-                local message = "Save a full game invite with privateServerLinkCode to start this test."
-                if not state.testInvitePrompted then
-                    state.testInvitePrompted = true
-                    if overlay then overlay:showPrivateServerLink(message) end
-                    warn("Nightfall: " .. message)
-                end
-                return
-            end
-        end
+    if oneRaidTest and state.oneRaidEntered then
+        farmBetweenRaids(root, now, nil, items)
+        return
     end
     local serverNow = workspace:GetServerTimeNow()
-    local cap, refillAt = raidCapRemaining(serverNow)
+    local cap = raidCapRemaining(serverNow)
     local waiting = raidCooldown(nil, serverNow, cap)
     if waiting > 0 then
         if oneRaidTest then
             state.status = "One raid test · waiting for the raid allowance"
             state.raidCapDisplay = "Raid allowance refills in " .. Session.duration(waiting)
         else
-            local message, requested
-            if cap > 0 then message, requested = invite.rejoinWhenCapped(refillAt) end
-            if message then
-                note(message)
-                if requested then
-                    stopRefillFarming()
-                    state.status = message
-                    return
-                end
-                if overlay then overlay:showPrivateServerLink(message) end
-            end
             farmBetweenRaids(root, now, waiting, items, cap > 0)
         end
         return
