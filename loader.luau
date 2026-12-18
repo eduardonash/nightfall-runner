@@ -3,6 +3,7 @@ getgenv().Config = {
     StartPaused = false,           -- True opens Teams and waits for Start raids.
     RaidTeamSlot = 0,              -- Initial Runner slot 1–5. Teams panel saves future choices.
     ChestTeamSlot = 0,             -- Initial temporary slot. 0 keeps the current team.
+    HolidayOnly = false,          -- True skips regular raids and uses FarmWhileCapped between Holiday runs.
     TargetRaid = "Auto",           -- Auto or one specific raid name or ID.
     RaidPriority = {"Holiday", "Curse City", "Marines"}, -- Raids: Holiday (christmas), Curse City (curse_city), Marines (marines), Ant Hive (ant_hive), Fire Clan (fire_clan).
     RaidTier = "Auto",              -- Auto or an exact unlocked tier, e.g. 6 or "6". 0 is introductory.

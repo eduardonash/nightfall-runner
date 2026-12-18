@@ -125,7 +125,11 @@ beforeInstances=instances
 gui:update(summary,session,'00:00:02')
 assert(instances==beforeInstances,'Each new reward type must reuse its row after creation')
 local low, high = math.huge, 0
+session.farmRewards={}
 for tick=1,86400 do
+    summary.farmingWhileCapped=tick%7200<3600
+    session.farmSeconds=tick
+    session.farmRewards['item/gold']=tick
     session.rewards['item/gold']=tick
     gui:update(summary,session,tostring(tick))
     if tick%3600==0 then

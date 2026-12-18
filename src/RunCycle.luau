@@ -90,6 +90,7 @@ function Cycle.entryWait(now, cap, endsAt, snapshot, legacyEstimate)
 end
 
 function Cycle.matchesPriority(config,id,selectRaid)
+    if config.HolidayOnly then return id=="christmas" end
     local ranked = config.TargetRaid:lower():gsub("[%W_]","")=="auto" and #config.RaidPriority>0
     if not ranked and not config.PreferHoliday then return true end
     local plan = selectRaid()

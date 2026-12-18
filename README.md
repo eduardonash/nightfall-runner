@@ -1,5 +1,13 @@
 # Nightfall Runner
 
+## 0.9.19 · December 17, 2026
+
+Set `HolidayOnly = true` to skip regular raid entries and retries. This overrides TargetRaid and RaidPriority. A regular run already in progress finishes normally. Holiday wins and cooldowns control when the runner resumes. If Holiday is missing or ineligible, the runner checks again every three seconds. The default is false.
+
+Set `FarmWhileCapped` to an unlocked world such as `"Ant Invasion"` to farm during the wait. `"Current"` stays in your current world and `"Off"` waits without farming. The runner chooses the largest living group, breaks ties by distance and finishes that group before switching. After 90 seconds on one target it retreats and skips the stalled group for ten seconds.
+
+Farming reuses currency and overlay buffers. Periodic checkpoints during world farming now run every ten seconds instead of two, so an unexpected shutdown can lose up to about ten seconds of farming stats. Departure and results checkpoints remain immediate.
+
 ## 0.9.18 · December 13, 2026
 
 The game handles server selection when returning from raids. The runner no longer stores or opens invites. Teams sits directly below the game view toggle.
@@ -107,6 +115,7 @@ getgenv().Config = {
     ChestTeamSlot = 0,
     Enabled = true,                -- Master switch.
     StartPaused = false,           -- True waits for Start raids in Teams.
+    HolidayOnly = false,          -- True skips regular raids and uses FarmWhileCapped between Holiday runs.
     TargetRaid = "Auto",           -- Auto or one specific raid name or ID.
     RaidPriority = {"Holiday", "Curse City", "Marines"}, -- Raids: Holiday (christmas), Curse City (curse_city), Marines (marines), Ant Hive (ant_hive), Fire Clan (fire_clan).
     RaidTier = "Auto",              -- Auto or an exact unlocked tier, e.g. 6 or "6". 0 = introductory.

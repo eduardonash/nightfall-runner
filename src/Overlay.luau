@@ -11,9 +11,11 @@ local function amount(value)
     return string.format("%.0f", value):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
 end
 
+local farmOrder={["item/gold"]=1,["item/gems"]=2,["item/raid_medal"]=3}
 local medals, candy = "item/raid_medal", "item/candy_cane"
 function Overlay.rewardLayout(baseId, farming, rewards)
-    local third = not farming and baseId=="christmas" and candy or medals
+    if farming then return farmOrder end
+    local third = baseId=="christmas" and candy or medals
     local order = { ["item/gold"]=1, ["item/gems"]=2, [third]=3 }
     if not farming then
         local extra = {}
@@ -162,7 +164,7 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
     list.SortOrder = Enum.SortOrder.LayoutOrder
     list.Padding = UDim.new(0, 6)
     list.Parent = scroll
-    local rewardRows = {}
+    local rewardRows,displayRates = {},{}
     local lastHoliday
     local rewardColors = { ["item/gold"]=colors.gold, ["item/gems"]=colors.cyan, ["item/raid_medal"]=colors.purple }
     local function addReward(key, order)
@@ -301,12 +303,12 @@ function Overlay.new(player, toggle, _config, resolveReward, ratesFor)
                 lastHoliday = holiday
             end
             set(rewardHeading, "Text", farming and "Mob farming · approximate currency gains/hour" or "Raid rewards · approximate gains/hour")
-            local rates = ratesFor(session.rewards, os.clock() - session.startedAt)
-            local farmRates = farming and ratesFor(farming, session.farmSeconds)
+            local rates = ratesFor(farming or session.rewards, farming and session.farmSeconds or seconds,displayRates)
             for key, widgets in pairs(rewardRows) do
                 set(widgets.row, "Visible", order[key] ~= nil)
+                if not order[key] then continue end
                 set(widgets.value,"Text",amount((farming or session.rewards)[key] or 0))
-                set(widgets.rate,"Text","~ " .. amount((farmRates or rates)[key] or 0) .. "/h")
+                set(widgets.rate,"Text","~ " .. amount(rates[key] or 0) .. "/h")
             end
             local webhook = state.webhookStatus:lower()
             local problem = webhook:match("failed") or webhook:match("invalid") or webhook:match("unavailable") or webhook:match("unconfirmed") or webhook:match("full") or webhook:match("retry")

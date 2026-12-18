@@ -16,7 +16,10 @@ function Session.holidayWins(label)
     end
 end
 
-function Session.raidOrder(offers, getBase, target, preferHoliday, eventWins, regularCapped, preferences)
+function Session.raidOrder(offers, getBase, target, preferHoliday, eventWins, regularCapped, preferences, holidayOnly)
+    if holidayOnly then
+        target,preferHoliday,regularCapped="christmas",true,true
+    end
     local function normalize(value)
         return (value:lower():gsub("[%W_]", ""))
     end
@@ -58,10 +61,31 @@ function Session.raidOrder(offers, getBase, target, preferHoliday, eventWins, re
     for _, pair in ipairs(regular) do table.insert(priority, pair) end
     return priority, count, present
 end
+-- Check the locked pack first. Only rank the world when it has cleared.
+function Session.pickFarmPack(groups,locked,countLiving,distanceTo,skip)
+    local current=locked and groups[locked]
+    if current and locked~=skip and current.centroid then
+        local count=countLiving(locked,current)
+        if count>0 then return locked,count,distanceTo(current.centroid) end
+    end
+    local best,size,distance=nil,0,math.huge
+    for id,group in pairs(groups) do
+        if id==skip or not group.centroid or #group.members<size then continue end
+        local count=countLiving(id,group)
+        if count==0 or count<size then continue end
+        local delta=distanceTo(group.centroid)
+        if count>size or delta<distance or (delta==distance and id<best) then
+            best,size,distance=id,count,delta
+        end
+    end
+    return best,size,distance
+end
+
 local farmCurrencies = { "gold", "gems", "raid_medal" }
 
-function Session.rates(rewards, elapsedSeconds)
-    local result = {}
+function Session.rates(rewards, elapsedSeconds, buffer)
+    local result = buffer or {}
+    if buffer then table.clear(result) end
     local scale = elapsedSeconds > 0 and 3600 / elapsedSeconds or 0
     for key, value in pairs(rewards) do result[key] = math.max(0, value) * scale end
     return result
@@ -104,12 +128,12 @@ function Session.new(now)
 
     function self:trackFarmCurrencies(items, now)
         local previous = self.farmBalances
-        local current = {}
+        local current = previous or {}
         for _, id in ipairs(farmCurrencies) do
             local balance = items[id] or 0
             if type(balance) == "number" then
+                local before = current[id]
                 current[id] = balance
-                local before = previous and previous[id]
                 if before and balance > before then
                     local key = "item/" .. id
                     self.farmRewards[key] = (self.farmRewards[key] or 0) + balance - before

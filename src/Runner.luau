@@ -8,7 +8,7 @@ end
 local supplied = environment.Config or {}
 assert(type(supplied) == "table", "Config must be a table")
 local defaults = {
-    StartPaused = false,
+    StartPaused = false, HolidayOnly = false,
     RaidTeamSlot = 0, ChestTeamSlot = 0,
     Enabled = true, PreferHoliday = supplied.RaidPriority == nil, RaidPriority = {}, TargetRaid = "Auto", RaidTier = "Auto", FarmWhileCapped = "Off",
     AutoRetry = true, OneRaidFarmTest = false,
@@ -50,7 +50,7 @@ if environment.NightfallRunner and environment.NightfallRunner.stop then environ
 local inputService = game:GetService("UserInputService")
 local isTouch = inputService.TouchEnabled
 local mobileSafe = isTouch and not inputService.MouseEnabled
-local state = { version="0.9.18", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
+local state = { version="0.9.19", mobileSafe=mobileSafe, stopped = false, status = "Initializing", webhookStatus = "", nextAction = 0, busy = false, failures = {}, chests = {}, settled = {} }
 local function note(message)
     state.lastAction, state.lastActionAt = message, os.clock()
 end
@@ -195,6 +195,10 @@ local function eventAllowance()
     return (read("RaidBaseAllowances") or {}).christmas
 end
 local function raidCapRemaining(now)
+    if config.HolidayOnly then
+        if Raid.allowanceWins then return Cycle.allowanceWait(Raid,eventAllowance(),now,"christmas") end
+        return 0
+    end
     local waitForRegular, refill = Cycle.allowanceWait(Raid, read("RaidAllowance"), now)
     if not Raid.allowanceWins then return waitForRegular,refill end
     local target=config.TargetRaid:lower():gsub("[%W_]","")
@@ -517,7 +521,7 @@ local function selectRaid()
     if wins then state.detail=string.format("Holiday wins left %d/%d",wins,total) end
     local regularCapped=Cycle.allowanceWait(Raid,read("RaidAllowance"),now)>0
     local ordered = Session.raidOrder(pairsOffered, Raid.getBase,
-        config.TargetRaid, config.PreferHoliday, wins, regularCapped, config.RaidPriority)
+        config.TargetRaid, config.PreferHoliday, wins, regularCapped, config.RaidPriority, config.HolidayOnly)
     local maximum = Party.playableTier(access, standing)
     if config.RaidTier == "Auto" and state.tierCeiling then maximum = math.min(maximum, state.tierCeiling) end
     local refusal = wins == 0 and "Holiday win limit reached" or "Waiting for the selected raid or unlock requirements"
@@ -682,7 +686,7 @@ local function collectChest(root)
     end)
 end
 
-local lastFarmPack, lastFarmRoot
+local lastFarmPack, lastFarmRoot, farmStarted, skipPack, skipUntil
 local function isTargetableEnemy(playerEntity, member)
     return not world:has(member, C.OtherWorld)
         and world:has(member, C.Targetable)
@@ -696,28 +700,37 @@ local function fight(root, farmWorld)
     if not playerEntity then state.status = "Waiting for player replication"; return end
     local best, distance, boss, enemyPacks, bestFarmCount = nil, math.huge, false, 0, 0
     local bestPriority = 0
-    for pack, summary in pairs(Packs.activeSummaries()) do
-        if not summary.centroid or world:get(pack, C.PackWorld) ~= farmWorld then continue end
-        local delta = (summary.centroid - root.Position).Magnitude
-        if farmWorld then
-            -- PackWorld already limits farming to the selected world.
-            local count = 0
-            for _, member in ipairs(summary.members) do
-                if not isTargetableEnemy(playerEntity, member) then continue end
-                local character = world:get(member, C.Character)
-                local definition = character and Characters.get(character)
-                if world:has(member, C.OverworldBoss) or (character and Characters.isBoss(character)) or (definition and definition.object) then
-                    count = 0
-                    break
-                end
-                count += 1
+    local groups=Packs.activeSummaries()
+    if farmWorld then
+        local now=os.clock()
+        if skipUntil and now>=skipUntil then skipPack,skipUntil=nil,nil end
+        if lastFarmPack and farmStarted and now-farmStarted>=90 then
+            skipPack,skipUntil=lastFarmPack,now+10
+            lastFarmPack=nil
+            Network.RetreatUnits:FireServer()
+        end
+        local function countLiving(pack,summary)
+            if world:get(pack,C.PackWorld)~=farmWorld then return 0 end
+            local count=0
+            for _,member in ipairs(summary.members) do
+                if not isTargetableEnemy(playerEntity,member) or (world:get(member,C.CurrentHealth) or 1)<=0 then continue end
+                local character=world:get(member,C.Character)
+                local def=character and Characters.get(character)
+                if world:has(member,C.OverworldBoss) or (character and Characters.isBoss(character))
+                    or (def and (def.object or def.class=="Boss")) then return 0 end
+                count+=1
             end
-            if count == 0 then continue end
-            enemyPacks += 1
-            if count > bestFarmCount or (count == bestFarmCount and delta < distance) then
-                best, distance, bestFarmCount = { pack = pack, position = summary.centroid }, delta, count
-            end
-        else
+            return count
+        end
+        local pack
+        pack,bestFarmCount,distance=Session.pickFarmPack(groups,lastFarmPack,countLiving,function(pos)
+            return (pos-root.Position).Magnitude
+        end,skipPack)
+        if pack then best={pack=pack,position=groups[pack].centroid} end
+    else
+        for pack, summary in pairs(groups) do
+            if not summary.centroid or world:get(pack,C.PackWorld)~=nil then continue end
+            local delta = (summary.centroid - root.Position).Magnitude
             local priority = 0
             for _, member in ipairs(summary.members) do
                 if not isTargetableEnemy(playerEntity, member) then continue end
@@ -733,7 +746,7 @@ local function fight(root, farmWorld)
             end
         end
     end
-    state.detail = state.detail .. string.format(" · Enemy groups %d", enemyPacks)
+    if not farmWorld then state.detail ..= string.format(" \u{00B7} Enemy groups %d",enemyPacks) end
     if not best then
         if farmWorld then lastFarmPack, lastFarmRoot = nil, nil end
         state.status = farmWorld and "Waiting for nearby enemy groups" or "Waiting for the next enemy wave"
@@ -749,7 +762,10 @@ local function fight(root, farmWorld)
     if shouldTeleport then
         local destination = best.position + Vector3.new(0, 3, 8)
         player.Character:PivotTo(CFrame.lookAt(destination, best.position))
-        if farmWorld then lastFarmPack, lastFarmRoot = best.pack, root end
+        if farmWorld then
+            if best.pack~=lastFarmPack then farmStarted=os.clock() end
+            lastFarmPack,lastFarmRoot=best.pack,root
+        end
         root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
         distance = (best.position - root.Position).Magnitude
     end
@@ -786,10 +802,10 @@ end
 local function stopRefillFarming()
     session:stopFarmTracking()
     state.farmingWhileCapped = nil
-    lastFarmPack, lastFarmRoot = nil, nil
+    lastFarmPack,lastFarmRoot,farmStarted,skipPack,skipUntil=nil,nil,nil,nil,nil
 end
 
-local function farmBetweenRaids(root, now, seconds, items, capped)
+local function farmBetweenRaids(root, now, seconds, items, capped, unavailable)
     local current = player:GetAttribute("OverworldWorldId")
     local target = farmDestination or (farmPreference == "current" and current)
     local clearedBosses = read("ClearedBosses")
@@ -803,8 +819,9 @@ local function farmBetweenRaids(root, now, seconds, items, capped)
         end
     end
     state.detail = seconds and ((capped and "Raid allowance refills in " or "Raid cooldown · ") .. Session.duration(seconds)) or "One raid test · farming mobs"
+    if unavailable then state.detail=unavailable end
     state.raidCapDisplay = state.detail
-    if farmPreference == "off" or farmPreference == "" then stopRefillFarming(); state.status = seconds and (capped and "Raid win cap reached" or "Waiting for raid cooldown") or "One raid test finished · farming disabled"; return end
+    if farmPreference == "off" or farmPreference == "" then stopRefillFarming(); state.status = unavailable or seconds and (capped and "Raid win cap reached" or "Waiting for raid cooldown") or "One raid test finished · farming disabled"; return end
     if not target or not Overworld.isWorldReleased(target) then stopRefillFarming(); state.status = "Choose a farm world outside Champion City"; return end
     if not Overworld.isWorldUnlocked(clearedBosses, target) then stopRefillFarming(); state.status = "Farm world is locked"; return end
     if current ~= target then
@@ -817,6 +834,7 @@ local function farmBetweenRaids(root, now, seconds, items, capped)
         return
     end
     state.farmingWhileCapped = true
+    state.raidName = "Farming "..Overworld.getAreaName(target)
     session:trackFarmCurrencies(items, now)
     state.detail = Overworld.getAreaName(target) .. " · " .. state.detail
     fight(root, target)
@@ -1090,22 +1108,51 @@ local function step(now)
         end
         return
     end
-    if state.farmingWhileCapped then
-        session:trackFarmCurrencies(items, now)
-        stopRefillFarming()
-        Network.RetreatUnits:FireServer()
+    if config.HolidayOnly then
+        if now>=(state.nextHolidayCheck or 0) then
+            state.holidayWait=nil
+            local offered=false
+            for _,pair in ipairs(F.peek(Offers.OfferedPairs) or {}) do
+                if pair.baseId=="christmas" then offered=true; break end
+            end
+            if not offered then
+                state.holidayWait="Waiting for Holiday Raid"
+                state.nextHolidayCheck=now+3
+            end
+        end
+        if state.holidayWait then
+            farmBetweenRaids(root,now,nil,items,false,state.holidayWait)
+            return
+        end
     end
     local raidSlot=savedTeams:role("raid")
     if raidSlot > 0 then
         local team, reason = loadTeam(raidSlot)
         if not team then state.status = reason; return end
         if not Lineup.same(team,equipped()) then
+            if state.farmingWhileCapped then
+                stopRefillFarming()
+                Network.RetreatUnits:FireServer()
+                return
+            end
             perform("raid-team","Equipping raid team",function() return switchTeam(team) end)
             return
         end
     end
 
     local plan, reason = selectRaid()
+    if config.HolidayOnly and (not plan or plan.gamemodeData.baseId~="christmas") then
+        state.nextHolidayCheck=now+3
+        state.holidayWait=reason or "Waiting for Holiday Raid"
+        farmBetweenRaids(root,now,nil,items,false,state.holidayWait)
+        return
+    end
+    if state.farmingWhileCapped then
+        session:trackFarmCurrencies(items, now)
+        stopRefillFarming()
+        state.raidName=nil
+        Network.RetreatUnits:FireServer()
+    end
     if not plan then state.status = reason; return end
     local chosen = plan.gamemodeData
     if buyKeyIfAvailable(chosen.baseId) then return end
@@ -1154,7 +1201,7 @@ task.spawn(function()
     while not state.stopped do
         if type(environment.Config) == "table" and environment.Config.Enabled == false then state.stop("Disabled in Config"); break end
         local now = os.clock()
-        if now>=nextCheckpoint then checkpoint(true); nextCheckpoint=now+2 end
+        if now>=nextCheckpoint then checkpoint(true); nextCheckpoint=now+(state.farmingWhileCapped and 10 or 2) end
         delivery:tick(now)
         if now >= state.nextAction then
             local ok, message = xpcall(function() step(now) end, debug.traceback)
